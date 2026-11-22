@@ -17,6 +17,20 @@
 #
 # Postgres-sharing invariant: every project on the same host MUST agree on
 # `ports.database` (NixOS cannot merge a single-valued port across modules).
+#
+# The packages default to the Bend halves (the flake's directo-backend-bundle:
+# the backend and directo-migrate in Bend; its website: the bend-frp pages).
+# The Haskell ones stay buildable, and run the same here:
+#
+#   services.directo.profile.packages = {
+#     backend    = inputs.directo.packages.${system}.directo-backend-bundle-haskell;
+#     staticRoot = inputs.directo.packages.${system}.website-reflex;
+#   };
+#
+# The Bend programs run psql for each query (the server's own psql, by
+# DIRECTO_PSQL) and curl for HTTPS; a password in DATABASE_URL goes to a
+# passfile in the service's runtime directory (PGPASSFILE), not to psql's
+# command line. The Haskell programs ignore both settings.
 
 self:
 { config, lib, pkgs, options, ... }:
@@ -27,7 +41,19 @@ let
   production  = cfg.mode == "production";
   development = cfg.mode == "development";
 
-  selfPackages = self.packages.${pkgs.system};
+  selfPackages = self.packages.${pkgs.stdenv.hostPlatform.system};
+
+  # What the Bend programs are told (the Haskell ones ignore it): the psql
+  # of the server they talk to, and where DATABASE_URL's password goes (a
+  # file in the unit's own runtime directory, 0700, gone when it stops)
+  bendEnv = unit: {
+    DIRECTO_PSQL = "${config.services.postgresql.package}/bin/psql";
+    PGPASSFILE   = "/run/${unit}/pgpass";
+  };
+  bendRuntime = unit: {
+    RuntimeDirectory     = unit;
+    RuntimeDirectoryMode = "0700";
+  };
 
   devDatabaseUrl =
     "postgres://${cfg.database.user}@localhost:${toString cfg.ports.database}/${cfg.database.name}";
@@ -130,13 +156,13 @@ in {
       backend = lib.mkOption {
         type = lib.types.package;
         default = selfPackages.directo-backend-bundle;
-        description = "The directo backend bundle (executables + migrations).";
+        description = "The directo backend bundle (bin/directo-backend, bin/directo-migrate, share/directo/migrations): the Bend one by default; directo-backend-bundle-haskell is the Servant one.";
       };
 
       staticRoot = lib.mkOption {
         type = lib.types.package;
         default = selfPackages.website;
-        description = "Static website bundle (client at /, admin at /admin/).";
+        description = "Static website bundle (client at /, admin at /admin/): the bend-frp pages by default; website-reflex is the Reflex-DOM one.";
       };
     };
 
@@ -186,7 +212,7 @@ in {
 
         environment = {
           MIGRATIONS_DIR = "${cfg.packages.backend}/share/directo/migrations";
-        } // lib.optionalAttrs development {
+        } // bendEnv "directo-migrate" // lib.optionalAttrs development {
           DATABASE_URL = devDatabaseUrl;
         };
 
@@ -195,14 +221,14 @@ in {
           RemainAfterExit = true;
           ExecStart       = "${cfg.packages.backend}/bin/directo-migrate";
           DynamicUser     = true;
-        } // lib.optionalAttrs production {
+        } // bendRuntime "directo-migrate" // lib.optionalAttrs production {
           EnvironmentFile = [ backendEnvFile ];
         };
       };
 
       # ── backend ──
       systemd.services.directo-backend = {
-        description = "directo Servant backend";
+        description = "directo backend";
         wantedBy    = [ "multi-user.target" ];
         after       = [ "postgresql.service" "postgresql-setup.service" "directo-migrate.service" ];
         requires    = [ "postgresql.service" "postgresql-setup.service" "directo-migrate.service" ];
@@ -210,7 +236,7 @@ in {
         environment = {
           DIRECTO_PORT            = toString cfg.ports.backend;
           DIRECTO_PUBLIC_BASE_URL = publicBaseUrl;
-        } // lib.optionalAttrs production {
+        } // bendEnv "directo-backend" // lib.optionalAttrs production {
           DIRECTO_COOKIE_SECURE = "1";
         } // lib.optionalAttrs development {
           DATABASE_URL = devDatabaseUrl;
@@ -220,7 +246,7 @@ in {
           ExecStart   = "${cfg.packages.backend}/bin/directo-backend";
           Restart     = "on-failure";
           DynamicUser = true;
-        } // lib.optionalAttrs (production || cfg.secrets.backendEnvFile != null) {
+        } // bendRuntime "directo-backend" // lib.optionalAttrs (production || cfg.secrets.backendEnvFile != null) {
           # In development an explicit backendEnvFile can supply optional
           # credentials (Mercado Pago token, Google OAuth client id/secret).
           EnvironmentFile = [ backendEnvFile ];

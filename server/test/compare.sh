@@ -16,7 +16,7 @@
 # the database refuses must take the same ids from them as Haskell's does).
 #
 #   server/test/compare.sh BIN [HS_BUNDLE]   (BIN: `bend Main.bend -o BIN`;
-#                                             HS_BUNDLE: .#directo-backend-bundle,
+#                                             HS_BUNDLE: .#directo-backend-bundle-haskell,
 #                                             built when not given)
 #
 # FILTER (only requests whose "METHOD PATH" contains it), SHOW=N (on a DIFF,
@@ -32,7 +32,7 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 bin=$(realpath "$1")
-hs=${2:-$(nix build --no-link --print-out-paths "$repo#directo-backend-bundle")}
+hs=${2:-$(nix build --no-link --print-out-paths "$repo#directo-backend-bundle-haskell")}
 only=${FILTER:-}
 PGPORT=${PGPORT:-5493} HP=${HS_PORT:-3322} BP=${BEND_PORT:-3323}
 T=$(mktemp -d "${TMPDIR:-/tmp}/directo-compare.XXXXXX")

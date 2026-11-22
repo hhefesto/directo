@@ -8,8 +8,8 @@
 #
 #   web/test/pages.sh BACKEND_BIN [REFLEX_SITE [HS_BUNDLE]]
 #     BACKEND_BIN: the backend both pages talk to (the Bend one:
-#     `bend server/Main.bend -o BIN`); REFLEX_SITE: .#website; HS_BUNDLE:
-#     .#directo-backend-bundle (for directo-migrate)
+#     `bend server/Main.bend -o BIN`); REFLEX_SITE: .#website-reflex; HS_BUNDLE:
+#     .#directo-backend-bundle-haskell (for directo-migrate)
 #
 # KEEP=1 leaves it all running and says where. PORT (3330), PGPORT (5494),
 # BEND_PORT (3331).
@@ -17,8 +17,8 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 bin=$(realpath "$1")
-reflex=${2:-$(nix build --no-link --print-out-paths "$repo#website")}
-hs=${3:-$(nix build --no-link --print-out-paths "$repo#directo-backend-bundle")}
+reflex=${2:-$(nix build --no-link --print-out-paths "$repo#website-reflex")}
+hs=${3:-$(nix build --no-link --print-out-paths "$repo#directo-backend-bundle-haskell")}
 nginx=${NGINX_PKG:-$(nix build --no-link --print-out-paths nixpkgs#nginx)}
 node=${NODE:-$(nix build --no-link --print-out-paths nixpkgs#nodejs)/bin/node}
 port=${PORT:-3330} PGPORT=${PGPORT:-5494} BP=${BEND_PORT:-3331}
