@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Directo — Administración</title>
+    <meta name="robots" content="noindex">
+    <!-- the stylesheets (/static/..., served beside the page) are put here by build.sh: the bundler would look for them as files -->
+  </head>
+  <body>
+    <script type="module">
+      import App from "./Admin.bend";
+      import { mount } from "../../bend-frp/runtime.js";
+
+      // What the app asks of the browser (Web.bend's Host effects): the
+      // print dialog, and the guía's text copied (Common.hs's printPage,
+      // copyToClipboard).
+      const host = {
+        print: () => { window.print(); },
+        copy: (t) => { if (navigator.clipboard) navigator.clipboard.writeText(t); },
+      };
+      mount(App, document.body, host);
+    </script>
+  </body>
+</html>

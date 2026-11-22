@@ -57,6 +57,10 @@ try {
     await sleep(500);
     const r = await on("Runtime.evaluate", { expression: "document.getElementById('report')?.textContent ?? null", returnByValue: true });
     if (r.result.value !== null && r.result.value !== undefined) { report = r.result.value; break; }
+    if (t % 60 === 59) {
+      const ti = await on("Runtime.evaluate", { expression: "document.title", returnByValue: true });
+      console.error("at " + ti.result.value);
+    }
   }
 } finally {
   ws.close();

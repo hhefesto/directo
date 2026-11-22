@@ -35,9 +35,15 @@ const norm = (n, out) => {
   out.push("</" + tag + ">");
 };
 
-// what a page shows: the body's elements (the Bend page's root div opened)
-const shown = (doc, bend) => {
+// what a page shows: the body's elements (the Bend page's root div opened),
+// or only the last element shown that a case's scope selects
+const shown = (doc, bend, scope) => {
   const out = [];
+  if (scope) {
+    const all = [...doc.querySelectorAll(scope)].filter((e) => e.closest("[style*=\"display:none\"]") === null);
+    if (all.length) norm(all[all.length - 1], out);
+    return out;
+  }
   let kids = [...doc.body.childNodes];
   if (bend) {
     const root = kids.find((k) => k.nodeType === 1 && k.tagName === "DIV");
@@ -104,10 +110,12 @@ const diff = (a, b) => {
 const run = async (c) => {
   const notes = [];
   const fs = [];
+  if (c.prep) await c.prep();
   for (const [base, bend] of [["/reflex/", false], ["/bend/", true]]) {
     if (c.store !== undefined) localStorage.setItem("directo-cart", c.store);
     else localStorage.removeItem("directo-cart");
-    const f = await frame(base + (c.hash ?? ""));
+    if (c.before) await c.before();
+    const f = await frame(base + (c.page ?? "") + (c.hash ?? ""));
     await settle(f, bend, 1500);
     for (const step of c.steps ?? []) {
       const m = await act(f, step);
@@ -115,7 +123,8 @@ const run = async (c) => {
       await settle(f, bend);
       if (c.trace) notes.push((bend ? "bend" : "reflex") + " after " + step.join(" ") + ": " + where(f.contentDocument));
     }
-    fs.push(mask(shown(f.contentDocument, bend)));
+    fs.push(mask(shown(f.contentDocument, bend, c.scope)));
+    if (c.after) await c.after();
     if (c.cart) notes.push((bend ? "bend" : "reflex") + " cart " + f.contentWindow.localStorage.getItem("directo-cart"));
     f.remove();
   }
@@ -135,7 +144,8 @@ const run = async (c) => {
 
 export async function main(cases) {
   const report = [];
-  for (const c of cases) {
+  for (const [i, c] of cases.entries()) {
+    document.title = (i + 1) + "/" + cases.length + " " + c.name;
     try {
       report.push(await run(c));
     } catch (e) {

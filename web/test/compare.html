@@ -53,6 +53,41 @@
     { name: "header: logo", hash: "#/contacto", steps: [["click", ".logo"]], trace: true },
   ];
   if (out) cases.push({ name: "producto out of stock", hash: "#/producto/" + out.slug });
-  await main(cases);
+
+  // The admin (/admin/): signed out before a case that wants it; a change made
+  // in one page and then the other is made on two orders alike (the two
+  // the storefront's checkout placed), its detail compared (scope), or is one
+  // that the second page makes again to the same end.
+  const out_ = async () => { await fetch("/api/admin/logout", { method: "POST" }); };
+  const in_ = async () => { await fetch("/api/admin/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lrPassword: "directo" }) }); };
+  const A = (o) => ({ page: "admin/", before: in_, ...o });
+  const p2 = ps[1];
+  cases.push(
+    { name: "admin: login screen", page: "admin/", before: out_ },
+    { name: "admin: wrong password", page: "admin/", before: out_, steps: [["type", ".field input", 0, "nope"], ["click", ".cta", "Entrar"]] },
+    { name: "admin: login", page: "admin/", before: out_, steps: [["type", ".field input", 0, "directo"], ["click", ".cta", "Entrar"]] },
+    A({ name: "admin: dashboard" }),
+    A({ name: "admin: dashboard, an order's detail", steps: [["click", ".pill", "Ver"]] }),
+    A({ name: "admin: pedidos", steps: [["click", ".navbtn", "Pedidos"]] }),
+    A({ name: "admin: pedidos, filter created", steps: [["click", ".navbtn", "Pedidos"], ["pick", "select", 0, "created"]] }),
+    A({ name: "admin: pedidos, filter shipped", steps: [["click", ".navbtn", "Pedidos"], ["pick", "select", 0, "shipped"]] }),
+    A({ name: "admin: mark paid (each its own order)", scope: ".wrap > .panel", steps: [["click", ".navbtn", "Pedidos"], ["click", "tr:has(.badge.created) .pill", 0], ["click", "button", "Marcar pagado"]] }),
+    A({ name: "admin: a paid order, its guía", scope: ".wrap > .panel", steps: [["click", "tr:has(.badge.paid) .pill", 0], ["click", "button", "Generar guía DHL"]] }),
+    A({ name: "admin: ship without a waybill", scope: ".wrap > .panel", steps: [["click", "tr:has(.badge.paid) .pill", 0], ["click", "button", "Marcar enviado"]] }),
+    A({ name: "admin: ship (each its own order)", scope: ".wrap > .panel", steps: [["click", "tr:has(.badge.paid) .pill", 0], ["type", ".field input", 0, " 1234567890 "], ["click", "button", "Marcar enviado"]] }),
+    A({ name: "admin: complete (each its own order)", scope: ".wrap > .panel", steps: [["click", "tr:has(.badge.shipped) .pill", 0], ["click", "button", "Completar"]] }),
+    A({ name: "admin: dashboard after", steps: [] }),
+    A({ name: "admin: productos", steps: [["click", ".navbtn", "Productos"]] }),
+    A({ name: "admin: editar", steps: [["click", ".navbtn", "Productos"], ["click", ".pill", "Editar"]] }),
+    A({ name: "admin: save refused (a SKU taken)", steps: [["click", ".navbtn", "Productos"], ["click", ".pill", "Editar"], ["type", ".field input", 0, p2.sku], ["click", ".cta", "Guardar cambios"]] }),
+    A({ name: "admin: save (made again to the same end)", steps: [["click", ".navbtn", "Productos"], ["click", ".pill", "Editar"], ["type", ".field input", 4, ",234.5"], ["type", ".field input", 5, " 7 "], ["pick", "select", 0, "Cocina"], ["click", "input[type=checkbox]", 0], ["click", "input[type=checkbox]", 0], ["click", ".cta", "Guardar cambios"]] }),
+    A({ name: "admin: clientes", steps: [["click", ".navbtn", "Clientes"]] }),
+    A({ name: "admin: historial", steps: [["click", ".navbtn", "Clientes"], ["click", ".pill", "Historial"]] }),
+    A({ name: "admin: historial, an order", steps: [["click", ".navbtn", "Clientes"], ["click", ".pill", "Historial"], ["click", ".pill", "Ver"]] }),
+    A({ name: "admin: mensajes", steps: [["click", ".navbtn", "Mensajes"]] }),
+    A({ name: "admin: salir", steps: [["click", ".navbtn", "Salir"]] }),
+  );
+  const only = new URLSearchParams(location.search).get("only");
+  await main(only ? cases.filter((c) => c.name.includes(only)) : cases);
 </script>
 </body></html>
