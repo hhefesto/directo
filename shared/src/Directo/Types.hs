@@ -19,11 +19,9 @@ module Directo.Types
   , orderStatusLabel
   , orderStatusFromText
   , orderStatusToText
-  , OrderStatusResp(..)
   , OrderSummary(..)
   , OrderLine(..)
   , OrderDetail(..)
-  , StoreAddress(..)
   , GuiaDhl(..)
   , LoginRequest(..)
   , ShipReq(..)
@@ -33,7 +31,11 @@ module Directo.Types
   , ContactReq(..)
   , ContactMessage(..)
   , CustomerSummary(..)
+  , Store(..)
+  , store
   , centsToMxn
+  , tshow
+  , nonEmpty
   ) where
 
 import           Data.Aeson   (FromJSON, ToJSON)
@@ -61,31 +63,21 @@ allCategories = [minBound .. maxBound]
 
 categoryLabel :: Category -> Text
 categoryLabel = \case
-  Lavadoras           -> "Lavadoras"
-  Secadoras           -> "Secadoras"
-  Refrigeradores      -> "Refrigeradores"
-  Licuadoras          -> "Licuadoras"
-  Cocina              -> "Cocina"
   AiresAcondicionados -> "Aires Acondicionados"
-  Extractores         -> "Extractores"
   MotoresYBombas      -> "Motores y Bombas"
-  Otros               -> "Otros"
+  c                   -> tshow c
 
--- | Inverse of 'categoryLabel' (also accepts the constructor name, which
--- is what the database column stores).
+-- | Inverse of 'categoryLabel'; also accepts the constructor name, which
+-- is what the database column stores.
 categoryFromText :: Text -> Maybe Category
 categoryFromText t =
-  lookup t [ (categoryLabel c, c) | c <- allCategories ]
-  `orElse` lookup t [ (T.pack (show c), c) | c <- allCategories ]
-  where orElse (Just x) _ = Just x
-        orElse Nothing  y = y
+  lookup t [ (k, c) | c <- allCategories, k <- [categoryLabel c, tshow c] ]
 
 data Product = Product
   { productId   :: Int64
   , sku         :: Text
   , slug        :: Text       -- ^ URL identity, e.g. "bomba-de-desague-whirlpool-vmw"
   , name        :: Text
-  , description :: Text
   , category    :: Category
   , brand       :: Text
   , priceCents  :: Int        -- ^ MXN centavos
@@ -100,7 +92,6 @@ data ProductInput = ProductInput
   { piSku         :: Text
   , piSlug        :: Text
   , piName        :: Text
-  , piDescription :: Text
   , piCategory    :: Category
   , piBrand       :: Text
   , piPriceCents  :: Int
@@ -131,12 +122,12 @@ data CheckoutReq = CheckoutReq
   , customerPhone   :: Text
   , address         :: ShippingAddress
   , items           :: [CartItem]
-  , paymentProvider :: Maybe Text  -- ^ "mercadopago" | "stripe"; Nothing = default
+  , paymentProvider :: Maybe Text  -- ^ "mercadopago" | "stripe"; Nothing = first enabled
   } deriving (Show, Eq, Generic, ToJSON, FromJSON)
 
 data CheckoutResp = CheckoutResp
   { orderRef  :: Text
-  , initPoint :: Maybe Text  -- ^ Mercado Pago redirect URL; Nothing when MP is disabled (dev)
+  , initPoint :: Maybe Text  -- ^ hosted-checkout URL; Nothing when no provider is configured
   } deriving (Show, Eq, Generic, ToJSON, FromJSON)
 
 data OrderStatus
@@ -171,11 +162,6 @@ orderStatusFromText :: Text -> Maybe OrderStatus
 orderStatusFromText t =
   lookup t [ (orderStatusToText s, s) | s <- [minBound .. maxBound] ]
 
-data OrderStatusResp = OrderStatusResp
-  { osrRef    :: Text
-  , osrStatus :: OrderStatus
-  } deriving (Show, Eq, Generic, ToJSON, FromJSON)
-
 data OrderSummary = OrderSummary
   { osId         :: Int64
   , osRef        :: Text
@@ -204,61 +190,41 @@ data OrderDetail = OrderDetail
   , odMpPayment :: Maybe Text
   } deriving (Show, Eq, Generic, ToJSON, FromJSON)
 
--- | Sender block for the DHL sheet (the physical store in Querétaro).
-data StoreAddress = StoreAddress
-  { saName         :: Text
-  , saAddressLines :: [Text]
-  , saPhone        :: Text
-  } deriving (Show, Eq, Generic, ToJSON, FromJSON)
-
 -- | Everything DHL asks for at the counter (or in MyDHL) for one order.
+-- The sender block is 'store'.
 data GuiaDhl = GuiaDhl
-  { gReference           :: Text
-  , gSender              :: StoreAddress
-  , gRecipientName       :: Text
-  , gRecipientPhone      :: Text
-  , gRecipientAddress    :: ShippingAddress
-  , gItems               :: [OrderLine]
-  , gTotalWeightGrams    :: Int
-  , gDeclaredValueCents  :: Int
+  { gReference          :: Text
+  , gRecipientName      :: Text
+  , gRecipientPhone     :: Text
+  , gRecipientAddress   :: ShippingAddress
+  , gItems              :: [OrderLine]
+  , gTotalWeightGrams   :: Int
+  , gDeclaredValueCents :: Int
   } deriving (Show, Eq, Generic, ToJSON, FromJSON)
 
 newtype LoginRequest = LoginRequest
   { lrPassword :: Text
-  } deriving (Show, Eq, Generic)
-
-instance ToJSON LoginRequest
-instance FromJSON LoginRequest
+  } deriving (Show, Eq, Generic, ToJSON, FromJSON)
 
 newtype ShipReq = ShipReq
   { srWaybill :: Text
-  } deriving (Show, Eq, Generic)
-
-instance ToJSON ShipReq
-instance FromJSON ShipReq
+  } deriving (Show, Eq, Generic, ToJSON, FromJSON)
 
 -- | The signed-in customer, as exposed to the frontend.
 data UserInfo = UserInfo
-  { uiName    :: Text
-  , uiEmail   :: Text
-  , uiPicture :: Maybe Text
+  { uiName  :: Text
+  , uiEmail :: Text
   } deriving (Show, Eq, Generic, ToJSON, FromJSON)
 
 -- | Which social-login providers the backend has credentials for.
 newtype AuthConfig = AuthConfig
   { acProviders :: [Text]   -- ^ e.g. ["google"]
-  } deriving (Show, Eq, Generic)
-
-instance ToJSON AuthConfig
-instance FromJSON AuthConfig
+  } deriving (Show, Eq, Generic, ToJSON, FromJSON)
 
 -- | Which payment providers the backend has credentials for.
 newtype PaymentConfig = PaymentConfig
   { pcProviders :: [Text]   -- ^ e.g. ["mercadopago", "stripe"]
-  } deriving (Show, Eq, Generic)
-
-instance ToJSON PaymentConfig
-instance FromJSON PaymentConfig
+  } deriving (Show, Eq, Generic, ToJSON, FromJSON)
 
 -- | A submission of the public Contacto form.
 data ContactReq = ContactReq
@@ -291,11 +257,38 @@ data CustomerSummary = CustomerSummary
   , csLastOrderAt     :: UTCTime
   } deriving (Show, Eq, Generic, ToJSON, FromJSON)
 
+-- | The physical store in Querétaro — the one place its identity lives.
+-- The storefront renders it (header, contacto, footer) and the admin
+-- prints it as the sender block of the DHL sheet.
+data Store = Store
+  { stName    :: Text
+  , stAddress :: [Text]
+  , stPhone   :: Text
+  , stEmail   :: Text
+  , stMapUrl  :: Text
+  , stHours   :: [(Text, Text)]
+  }
+
+store :: Store
+store = Store
+  { stName    = "Directo — Refacciones para Electrodomésticos"
+  , stAddress = ["Zaragoza Pte. 45, Centro", "Querétaro, Qro. 76000"]
+  , stPhone   = "442 215 4990"
+  , stEmail   = "crelsadecv@aol.com"
+  , stMapUrl  = "https://www.google.com/maps?q=20.586015,-100.397845"
+  , stHours   = [("Lun – Vie", "09:00 – 19:00"), ("Sábado", "09:00 – 14:00"), ("Domingo", "Cerrado")]
+  }
+
 -- | Render centavos as \"$1,234.50\".
 centsToMxn :: Int -> Text
-centsToMxn cents =
-  let (pesos, cts) = cents `divMod` 100
-      -- group thousands from the right: reverse, chunk, un-reverse each chunk
-      grouped = T.intercalate "," (map T.reverse (reverse (T.chunksOf 3 (T.reverse (T.pack (show pesos))))))
-      pad2 n = let s = show n in if n < 10 then '0' : s else s
-  in "$" <> grouped <> "." <> T.pack (pad2 cts)
+centsToMxn cents = "$" <> group (tshow pesos) <> "." <> T.justifyRight 2 '0' (tshow cts)
+  where
+    (pesos, cts) = cents `divMod` 100
+    group = T.reverse . T.intercalate "," . T.chunksOf 3 . T.reverse
+
+tshow :: Show a => a -> Text
+tshow = T.pack . show
+
+-- | Trimmed text, or 'Nothing' when blank.
+nonEmpty :: Text -> Maybe Text
+nonEmpty t = let s = T.strip t in if T.null s then Nothing else Just s

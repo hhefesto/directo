@@ -37,46 +37,21 @@ let
     + lib.optionalString (development && cfg.ports.nginx != 80)
         ":${toString cfg.ports.nginx}";
 
-  dbPasswordFile =
-    if cfg.secrets.dbPasswordFile != null
-    then cfg.secrets.dbPasswordFile
-    else config.age.secrets.directo-db-password.path;
+  # An explicit override wins; otherwise the in-repo agenix secret is declared and used.
+  secretPath = override: name:
+    if override != null then override else config.age.secrets.${name}.path;
+  declare = override: name: owner: lib.optionalAttrs (override == null) {
+    ${name} = { file = self + "/secrets/${name}.age"; inherit owner; group = owner; mode = "0400"; };
+  };
 
-  backendEnvFile =
-    if cfg.secrets.backendEnvFile != null
-    then cfg.secrets.backendEnvFile
-    else config.age.secrets.directo-backend-env.path;
-
-  adminHashFile =
-    if cfg.secrets.adminPasswordHashFile != null
-    then cfg.secrets.adminPasswordHashFile
-    else config.age.secrets.directo-admin-password-hash.path;
+  dbPasswordFile = secretPath cfg.secrets.dbPasswordFile        "directo-db-password";
+  backendEnvFile = secretPath cfg.secrets.backendEnvFile        "directo-backend-env";
+  adminHashFile  = secretPath cfg.secrets.adminPasswordHashFile "directo-admin-password-hash";
 
   secretDecls =
-    lib.optionalAttrs (cfg.secrets.dbPasswordFile == null) {
-      directo-db-password = {
-        file  = self + "/secrets/directo-db-password.age";
-        owner = "postgres";
-        group = "postgres";
-        mode  = "0400";
-      };
-    }
-    // lib.optionalAttrs (cfg.secrets.backendEnvFile == null) {
-      directo-backend-env = {
-        file  = self + "/secrets/directo-backend-env.age";
-        owner = "root";
-        group = "root";
-        mode  = "0400";
-      };
-    }
-    // lib.optionalAttrs (cfg.secrets.adminPasswordHashFile == null) {
-      directo-admin-password-hash = {
-        file  = self + "/secrets/directo-admin-password-hash.age";
-        owner = "root";
-        group = "root";
-        mode  = "0400";
-      };
-    };
+       declare cfg.secrets.dbPasswordFile        "directo-db-password"         "postgres"
+    // declare cfg.secrets.backendEnvFile        "directo-backend-env"         "root"
+    // declare cfg.secrets.adminPasswordHashFile "directo-admin-password-hash" "root";
 
   hardening = {
     NoNewPrivileges = true;
@@ -149,32 +124,6 @@ in {
       type = lib.types.bool;
       default = true;
       description = "Open the nginx port (and 443 in production) in the firewall.";
-    };
-
-    store = {
-      name = lib.mkOption {
-        type = lib.types.str;
-        default = "Directo — Refacciones para Electrodomésticos";
-        description = "Sender name printed on DHL sheets.";
-      };
-
-      addressLines = lib.mkOption {
-        type = lib.types.listOf lib.types.str;
-        default = [ "Av. Ejemplo 123, Col. Centro" "76000 Querétaro, Qro., México" ];
-        description = "Sender address lines printed on DHL sheets.";
-      };
-
-      phone = lib.mkOption {
-        type = lib.types.str;
-        default = "442-215-4990";
-        description = "Sender phone printed on DHL sheets.";
-      };
-    };
-
-    fallbackWeightGrams = lib.mkOption {
-      type = lib.types.int;
-      default = 500;
-      description = "Weight estimate for items without a recorded weight.";
     };
 
     packages = {
@@ -259,12 +208,8 @@ in {
         requires    = [ "postgresql.service" "postgresql-setup.service" "directo-migrate.service" ];
 
         environment = {
-          DIRECTO_PORT                  = toString cfg.ports.backend;
-          DIRECTO_PUBLIC_BASE_URL       = publicBaseUrl;
-          DIRECTO_STORE_NAME            = cfg.store.name;
-          DIRECTO_STORE_ADDRESS         = lib.concatStringsSep "|" cfg.store.addressLines;
-          DIRECTO_STORE_PHONE           = cfg.store.phone;
-          DIRECTO_FALLBACK_WEIGHT_GRAMS = toString cfg.fallbackWeightGrams;
+          DIRECTO_PORT            = toString cfg.ports.backend;
+          DIRECTO_PUBLIC_BASE_URL = publicBaseUrl;
         } // lib.optionalAttrs production {
           DIRECTO_COOKIE_SECURE = "1";
         } // lib.optionalAttrs development {

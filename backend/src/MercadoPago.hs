@@ -1,132 +1,96 @@
 -- | Minimal Mercado Pago Checkout Pro client.
 --
--- Configured entirely through the environment:
+-- Configured through the environment:
 --   MERCADOPAGO_ACCESS_TOKEN   — enables MP when present
 --   MERCADOPAGO_WEBHOOK_SECRET — enables x-signature verification when present
---   DIRECTO_PUBLIC_BASE_URL    — back_urls / notification_url base
 module MercadoPago
   ( MpConfig(..)
   , loadConfig
+  , enabled
   , createPreference
   , fetchPaymentStatus
   , searchPaymentByRef
   , verifySignature
   ) where
 
-import qualified Crypto.Hash.SHA256      as SHA256
-import           Data.Aeson
-import           Data.Aeson.Key          (Key)
-import qualified Data.Aeson.KeyMap       as KM
-import qualified Data.ByteString         as BS
-import qualified Data.ByteString.Base16  as B16
-import           Data.Maybe              (fromMaybe, listToMaybe)
-import           Data.Text               (Text)
-import qualified Data.Text               as T
-import qualified Data.Text.Encoding      as TE
+import           Data.Aeson         (Value (..), decode, encode, object, (.=))
+import           Data.Foldable      (toList)
+import           Data.Maybe         (fromMaybe, isJust, listToMaybe)
+import           Data.Text          (Text)
+import qualified Data.Text          as T
+import qualified Data.Text.Encoding as TE
 import           Network.HTTP.Client
-import           Network.HTTP.Client.TLS (newTlsManager)
-import           System.Environment      (lookupEnv)
+import           System.Environment (lookupEnv)
 
 import           Directo.Types
+import           Util
 
 data MpConfig = MpConfig
   { mpAccessToken   :: Maybe Text
   , mpWebhookSecret :: Maybe Text
-  , mpPublicBaseUrl :: Text
+  , mpBaseUrl       :: Text      -- ^ public base URL for back_urls / notification_url
   , mpManager       :: Manager
   }
 
-loadConfig :: IO MpConfig
-loadConfig = do
-  token   <- fmap T.pack <$> lookupEnv "MERCADOPAGO_ACCESS_TOKEN"
-  secret  <- fmap T.pack <$> lookupEnv "MERCADOPAGO_WEBHOOK_SECRET"
-  baseUrl <- fromMaybe "http://localhost" . fmap T.pack
-               <$> lookupEnv "DIRECTO_PUBLIC_BASE_URL"
-  manager <- newTlsManager
+loadConfig :: Text -> Manager -> IO MpConfig
+loadConfig baseUrl manager = do
+  token  <- fmap T.pack <$> lookupEnv "MERCADOPAGO_ACCESS_TOKEN"
+  secret <- fmap T.pack <$> lookupEnv "MERCADOPAGO_WEBHOOK_SECRET"
   pure (MpConfig token secret baseUrl manager)
 
-authedRequest :: Text -> String -> IO Request
-authedRequest token url = do
-  req <- parseRequest url
-  pure req { requestHeaders =
-               [ ("Authorization", "Bearer " <> TE.encodeUtf8 token)
-               , ("Content-Type", "application/json")
-               ] }
+enabled :: MpConfig -> Bool
+enabled = isJust . mpAccessToken
+
+-- | GET (no body) or POST (JSON body) with the access token; Nothing when disabled.
+call :: MpConfig -> String -> Maybe Value -> IO (Maybe Value)
+call cfg url mBody = case mpAccessToken cfg of
+  Nothing    -> pure Nothing
+  Just token -> do
+    req0 <- parseRequest url
+    let req = req0
+          { method         = maybe "GET" (const "POST") mBody
+          , requestHeaders = [ ("Authorization", "Bearer " <> TE.encodeUtf8 token)
+                             , ("Content-Type", "application/json") ]
+          , requestBody    = maybe mempty (RequestBodyLBS . encode) mBody
+          }
+    decode . responseBody <$> httpLbs req (mpManager cfg)
 
 -- | Create a Checkout Pro preference; returns (preferenceId, initPoint).
 createPreference :: MpConfig -> Text -> [OrderLine] -> IO (Maybe (Text, Text))
-createPreference cfg ref orderLines = case mpAccessToken cfg of
-  Nothing -> pure Nothing
-  Just token -> do
-    req0 <- authedRequest token "https://api.mercadopago.com/checkout/preferences"
-    let base = mpPublicBaseUrl cfg
-        backUrl st = base <> "/#/pago/" <> st <> "?ref=" <> ref
-        body = object
-          [ "items" .=
-              [ object
-                  [ "title"       .= olProductName l
-                  , "quantity"    .= olQuantity l
-                  , "unit_price"  .= (fromIntegral (olUnitPriceCents l) / 100 :: Double)
-                  , "currency_id" .= ("MXN" :: Text)
-                  ]
-              | l <- orderLines ]
-          , "external_reference" .= ref
-          , "back_urls" .= object
-              [ "success" .= backUrl "exito"
-              , "failure" .= backUrl "error"
-              , "pending" .= backUrl "pendiente"
-              ]
-          , "auto_return"      .= ("approved" :: Text)
-          , "notification_url" .= (base <> "/api/webhooks/mercadopago")
-          ]
-        req = req0 { method = "POST", requestBody = RequestBodyLBS (encode body) }
-    resp <- httpLbs req (mpManager cfg)
-    pure $ do
-      o <- decode (responseBody resp) :: Maybe Object
-      prefId    <- textField o "id"
-      initPoint <- textField o "init_point"
-      pure (prefId, initPoint)
+createPreference cfg ref orderLines = do
+  let backUrl st = mpBaseUrl cfg <> "/#/pago/" <> st <> "?ref=" <> ref
+      body = object
+        [ "items" .=
+            [ object [ "title"       .= olProductName l
+                     , "quantity"    .= olQuantity l
+                     , "unit_price"  .= (fromIntegral (olUnitPriceCents l) / 100 :: Double)
+                     , "currency_id" .= ("MXN" :: Text) ]
+            | l <- orderLines ]
+        , "external_reference" .= ref
+        , "back_urls" .= object
+            [ "success" .= backUrl "exito", "failure" .= backUrl "error", "pending" .= backUrl "pendiente" ]
+        , "auto_return"      .= ("approved" :: Text)
+        , "notification_url" .= (mpBaseUrl cfg <> "/api/webhooks/mercadopago")
+        ]
+  resp <- call cfg "https://api.mercadopago.com/checkout/preferences" (Just body)
+  pure $ resp >>= \o -> (,) <$> strField "id" o <*> strField "init_point" o
 
 -- | Look up one payment by its id; returns (externalReference, status).
 fetchPaymentStatus :: MpConfig -> Text -> IO (Maybe (Text, Text))
-fetchPaymentStatus cfg paymentId = case mpAccessToken cfg of
-  Nothing -> pure Nothing
-  Just token -> do
-    req <- authedRequest token
-      ("https://api.mercadopago.com/v1/payments/" <> T.unpack paymentId)
-    resp <- httpLbs req (mpManager cfg)
-    pure $ do
-      o      <- decode (responseBody resp) :: Maybe Object
-      extRef <- textField o "external_reference"
-      status <- textField o "status"
-      pure (extRef, status)
+fetchPaymentStatus cfg paymentId = do
+  resp <- call cfg ("https://api.mercadopago.com/v1/payments/" <> T.unpack paymentId) Nothing
+  pure $ resp >>= \o -> (,) <$> strField "external_reference" o <*> strField "status" o
 
--- | Poll for the most recent payment attached to an order reference;
--- returns (paymentId, status).
+-- | The most recent payment attached to an order reference; returns (paymentId, status).
 searchPaymentByRef :: MpConfig -> Text -> IO (Maybe (Text, Text))
-searchPaymentByRef cfg ref = case mpAccessToken cfg of
-  Nothing -> pure Nothing
-  Just token -> do
-    req <- authedRequest token
-      ("https://api.mercadopago.com/v1/payments/search?sort=date_created&criteria=desc&external_reference="
-        <> T.unpack ref)
-    resp <- httpLbs req (mpManager cfg)
-    pure $ do
-      o       <- decode (responseBody resp) :: Maybe Object
-      results <- KM.lookup "results" o
-      arr     <- case results of Array v -> Just v; _ -> Nothing
-      first   <- listToMaybe [ x | Object x <- foldr (:) [] arr ]
-      pid     <- case KM.lookup "id" first of
-                   Just (Number n) -> Just (T.pack (show (truncate n :: Integer)))
-                   Just (String s) -> Just s
-                   _               -> Nothing
-      status  <- textField first "status"
-      pure (pid, status)
-
-textField :: Object -> Key -> Maybe Text
-textField o k = case KM.lookup k o of
-  Just (String s) -> Just s
-  _               -> Nothing
+searchPaymentByRef cfg ref = do
+  resp <- call cfg
+    ("https://api.mercadopago.com/v1/payments/search?sort=date_created&criteria=desc&external_reference=" <> T.unpack ref)
+    Nothing
+  pure $ do
+    Array results <- field "results" =<< resp
+    first <- listToMaybe (toList results)
+    (,) <$> idField "id" first <*> strField "status" first
 
 -- | Verify Mercado Pago's x-signature header:
 --   x-signature: ts=<ts>,v1=<hmac-sha256-hex>
@@ -138,20 +102,10 @@ verifySignature cfg mSignature mRequestId dataId =
   case mpWebhookSecret cfg of
     Nothing     -> True
     Just secret -> fromMaybe False $ do
-      sig <- mSignature
-      let parts = [ (T.strip k, T.drop 1 v)
-                  | p <- T.splitOn "," sig
-                  , let (k, v) = T.breakOn "=" p ]
+      parts <- kvPairs "," <$> mSignature
       ts <- lookup "ts" parts
       v1 <- lookup "v1" parts
       let manifest = "id:" <> T.toLower dataId <> ";"
                    <> maybe "" (\rid -> "request-id:" <> rid <> ";") mRequestId
                    <> "ts:" <> ts <> ";"
-          digest = TE.decodeUtf8 . B16.encode $
-            SHA256.hmac (TE.encodeUtf8 secret) (TE.encodeUtf8 manifest)
-      pure (constantTimeEq (TE.encodeUtf8 digest) (TE.encodeUtf8 (T.toLower v1)))
-
-constantTimeEq :: BS.ByteString -> BS.ByteString -> Bool
-constantTimeEq a b =
-  BS.length a == BS.length b
-    && 0 == foldr (\(x, y) acc -> acc + fromEnum (x /= y)) 0 (BS.zip a b)
+      pure (constantTimeEq (hmacHex secret (TE.encodeUtf8 manifest)) (TE.encodeUtf8 (T.toLower v1)))

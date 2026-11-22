@@ -36,31 +36,13 @@
             directo-shared = directoSharedJs;
           }).overrideAttrs (_: { dontStrip = true; });
 
-          staticAssets = builtins.path {
-            name = "directo-static";
-            path = ./frontend/static;
-          };
-
-          # Client SPA at /, admin SPA at /admin/.
-          website = pkgs.runCommand "directo-website" {
-            nativeBuildInputs = [ pkgs.rsync ];
-          } ''
-            mkdir -p "$out/static" "$out/admin"
-            copy_jsexe () {
-              local exe="$1" dest="$2"
-              local jsexe="${directoFrontendJs}/bin/$exe.jsexe"
-              if [ -d "$jsexe" ]; then
-                cp -r "$jsexe"/. "$dest/"
-              else
-                echo "missing $jsexe" >&2; exit 1
-              fi
-            }
-            copy_jsexe directo-client "$out"
-            copy_jsexe directo-admin  "$out/admin"
-            rsync -r --no-perms --chmod=Du+rwx,Fu+rw \
-              ${staticAssets}/ "$out/static/"
-            install -m644 ${./index.html}       "$out/index.html"
-            install -m644 ${./admin-index.html} "$out/admin/index.html"
+          # Client SPA at /, admin SPA at /admin/; each page loads only all.js.
+          website = pkgs.runCommand "directo-website" {} ''
+            install -Dm644 ${directoFrontendJs}/bin/directo-client.jsexe/all.js "$out/all.js"
+            install -Dm644 ${directoFrontendJs}/bin/directo-admin.jsexe/all.js  "$out/admin/all.js"
+            install -m644  ${./index.html}       "$out/index.html"
+            install -m644  ${./admin-index.html} "$out/admin/index.html"
+            cp -r ${./frontend/static} "$out/static"
           '';
         in {
           # Native GHC project: shared + backend (HLS, devshell, native build)

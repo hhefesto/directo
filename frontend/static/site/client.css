@@ -1,0 +1,82 @@
+/* Storefront-only styles (on top of base.css). */
+.vista{min-height:40vh;}
+/* header */
+.cabecera{background:var(--blanco);border-bottom:1px solid var(--linea);position:sticky;top:0;z-index:30;}
+.cabecera-in{max-width:1120px;margin:0 auto;padding:0.7rem 1.4rem;display:flex;align-items:center;gap:1.2rem;flex-wrap:wrap;}
+.logo{display:flex;flex-direction:column;text-decoration:none;color:var(--tinta);}
+.logo-marca{font-size:1.45rem;color:var(--marca);}
+.logo-sub{font-size:0.66rem;color:var(--tinta-suave);letter-spacing:0.04em;}
+.navprincipal{display:flex;align-items:center;gap:0.2rem;flex:1;flex-wrap:wrap;}
+.navlink{background:none;border:none;padding:0.5rem 0.7rem;font-size:0.95rem;color:var(--tinta);cursor:pointer;border-radius:8px;}
+.navlink:hover{background:var(--marca-tinte);color:var(--marca-osc);}
+.menu-refacciones{position:relative;}
+.menu-btn .caret{font-size:0.7rem;margin-left:0.25rem;color:var(--tinta-suave);}
+.menu-lista{display:none;position:absolute;top:100%;left:0;background:var(--blanco);border:1px solid var(--linea);border-radius:var(--radio);box-shadow:var(--sombra);padding:0.4rem;min-width:230px;z-index:40;}
+.menu-refacciones:hover .menu-lista,.menu-refacciones:focus-within .menu-lista{display:flex;flex-direction:column;align-items:stretch;}
+.menu-lista .navlink{text-align:left;}
+.cabecera-acciones{display:flex;align-items:center;gap:0.6rem;}
+.tel{font-size:0.85rem;color:var(--tinta);text-decoration:none;border:1px solid var(--linea-fuerte);border-radius:8px;padding:0.4rem 0.7rem;}
+.tel:hover{border-color:var(--marca);color:var(--marca-osc);}
+.carrito-btn{background:var(--tinta);color:#fff;border:none;border-radius:8px;padding:0.5rem 0.9rem;cursor:pointer;font-size:0.9rem;font-weight:600;}
+.carrito-btn:hover{background:var(--marca-osc);}
+/* hero */
+.hero{background:linear-gradient(100deg,rgba(10,32,30,0.92) 30%,rgba(10,32,30,0.55)),url('/static/site/hero.jpg') center/cover no-repeat;color:#fff;}
+.hero-in{max-width:1120px;margin:0 auto;padding:5rem 1.4rem 4.5rem;animation:subir .5s ease both;}
+@keyframes subir{from{opacity:0;transform:translateY(14px);}to{opacity:1;transform:none;}}
+.hero-eyebrow{color:#7fd6cc;}
+.hero-titulo{font-size:clamp(1.9rem,4.6vw,3.4rem);max-width:19ch;margin-bottom:1rem;}
+.hero-sub{max-width:56ch;opacity:0.88;margin-bottom:1.8rem;}
+.hero-ctas{display:flex;gap:0.8rem;flex-wrap:wrap;}
+.cta.contorno.claro{color:#fff;border-color:rgba(255,255,255,0.7);}
+.cta.contorno.claro:hover{background:rgba(255,255,255,0.12);}
+/* sections */
+.seccion{max-width:1120px;margin:0 auto;padding:2.6rem 1.4rem;}
+.seccion-titulo{font-size:clamp(1.4rem,2.8vw,2rem);margin-bottom:1.2rem;max-width:26ch;}
+.dos-cols{display:grid;grid-template-columns:1.4fr 1fr;gap:2rem;align-items:start;}
+@media(max-width:720px){.dos-cols{grid-template-columns:1fr;}}
+.dos-cols p{margin-bottom:0.8rem;max-width:60ch;}
+.marcas{display:flex;flex-wrap:wrap;gap:0.5rem;}
+.marca-chip{border:1px solid var(--linea-fuerte);border-radius:999px;padding:0.3rem 0.9rem;font-size:0.85rem;background:var(--blanco);}
+.especialidades{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:0.7rem;}
+.especialidad{display:flex;align-items:center;gap:0.6rem;background:var(--blanco);border:1px solid var(--linea);border-radius:var(--radio);padding:0.85rem 1rem;font-size:0.95rem;cursor:pointer;text-align:left;color:var(--tinta);transition:border-color .15s ease;}
+.especialidad:hover{border-color:var(--marca);}
+.esp-marca{color:var(--marca);font-size:0.7rem;}
+.centrado{text-align:center;margin-top:1.4rem;}
+.pagos-grupo{font-family:'IBM Plex Mono',ui-monospace,monospace;font-size:0.72rem;letter-spacing:0.14em;text-transform:uppercase;color:var(--tinta-suave);margin:1rem 0 0.5rem;}
+.pagos-lista{display:flex;flex-wrap:wrap;gap:0.45rem;}
+/* payment-method chooser (checkout) */
+.metodos{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:0.7rem;margin-bottom:1rem;}
+.metodo{display:flex;flex-direction:column;gap:0.2rem;text-align:left;background:var(--blanco);border:2px solid var(--linea);border-radius:var(--radio);padding:0.85rem 1rem;cursor:pointer;}
+.metodo:hover{border-color:var(--marca);}
+.metodo.on{border-color:var(--marca);background:var(--marca-tinte);}
+.metodo-titulo{font-weight:600;color:var(--tinta);}
+.metodo-sub{font-size:0.8rem;color:var(--tinta-suave);}
+.pago-chip{font-family:'IBM Plex Mono',ui-monospace,monospace;font-size:0.74rem;letter-spacing:0.04em;border:1px solid var(--linea);background:var(--blanco);border-radius:6px;padding:0.25rem 0.6rem;color:var(--tinta-suave);}
+.prosa p{margin-bottom:0.9rem;max-width:68ch;}
+/* product page */
+.migas{color:var(--tinta-suave);}
+.miga{cursor:pointer;color:var(--marca);text-decoration:none;}
+.miga:hover{text-decoration:underline;}
+.producto{display:grid;grid-template-columns:1fr 1fr;gap:2.4rem;align-items:start;margin-bottom:2rem;}
+@media(max-width:720px){.producto{grid-template-columns:1fr;}}
+.producto-foto{background:var(--blanco);border:1px solid var(--linea);border-radius:var(--radio);display:flex;align-items:center;justify-content:center;aspect-ratio:1;padding:1.5rem;}
+.producto-foto img{max-width:100%;max-height:100%;object-fit:contain;}
+.producto-titulo{font-size:clamp(1.3rem,2.4vw,1.9rem);margin-bottom:0.4rem;}
+.producto-precio{font-size:1.6rem;margin:0.8rem 0 0.3rem;}
+.cantidad{display:flex;align-items:center;gap:0.4rem;margin:1rem 0;}
+.qty-n{min-width:2.2rem;text-align:center;}
+.relacionados{margin-top:1.5rem;}
+/* contacto */
+.contacto-cols{display:grid;grid-template-columns:1.3fr 1fr;gap:1.4rem;align-items:start;}
+@media(max-width:720px){.contacto-cols{grid-template-columns:1fr;}}
+.contacto-info .mapa{display:inline-block;text-decoration:none;margin:0.6rem 0 1rem;}
+.horario{margin-bottom:1rem;border:none;}
+.horario td{border:none;padding:0.25rem 0.9rem 0.25rem 0;font-size:0.9rem;}
+/* footer */
+.pie{background:var(--tinta);color:#e8efee;margin-top:3rem;}
+.pie-in{max-width:1120px;margin:0 auto;padding:2.6rem 1.4rem;display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:1.6rem;}
+.pie-marca{font-size:1.3rem;color:#7fd6cc;margin-bottom:0.4rem;}
+.pie-txt{font-size:0.88rem;opacity:0.85;line-height:1.7;}
+.eyebrow.claro{color:#7fd6cc;}
+.pie-link{color:#fff;font-size:0.9rem;cursor:pointer;}
+.pie-link:hover{color:#7fd6cc;}

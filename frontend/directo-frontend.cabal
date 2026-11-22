@@ -27,7 +27,9 @@ common fe
       , text
       , time
       , directo-shared
-    ghc-options: -Wall -O
+    -- MonadWidget is reflex-dom's documented constraint alias; GHC's
+    -- "simplifiable" advice would only inline its long instance context.
+    ghc-options: -Wall -Wno-simplifiable-class-constraints -O
 
 executable directo-client
     import:           fe

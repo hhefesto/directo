@@ -1,13 +1,14 @@
+-- | Admin password check and the two session cookies.
 module Auth
   ( getPasswordHash
   , verifyPassword
   , generateToken
-  , sessionCookie
-  , clearSessionCookie
-  , cookieToken
+  , Cookie
+  , adminCookie
   , userCookie
-  , clearUserCookie
-  , userCookieToken
+  , setCookie
+  , clearCookie
+  , cookieToken
   ) where
 
 import           Crypto.BCrypt         (validatePassword)
@@ -19,6 +20,9 @@ import           Data.UUID             (toText)
 import           Data.UUID.V4          (nextRandom)
 import           System.Environment    (lookupEnv)
 import           System.IO             (hPutStrLn, stderr)
+
+import           Directo.Types         (tshow)
+import           Util                  (kvPairs)
 
 getPasswordHash :: IO ByteString
 getPasswordHash = do
@@ -43,41 +47,27 @@ verifyPassword hash password =
 generateToken :: IO Text
 generateToken = toText <$> nextRandom
 
-sessionCookie :: Bool -> Text -> Text
-sessionCookie secure token =
-  "directo_admin=" <> token
-    <> "; Path=/; HttpOnly; SameSite=Strict; Max-Age=86400"
-    <> (if secure then "; Secure" else "")
+data Cookie = Cookie
+  { cName     :: Text
+  , cSameSite :: Text
+  , cMaxAge   :: Int
+  }
 
-clearSessionCookie :: Bool -> Text
-clearSessionCookie secure =
-  "directo_admin=deleted; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"
-    <> (if secure then "; Secure" else "")
+adminCookie, userCookie :: Cookie
+adminCookie = Cookie "directo_admin" "Strict" 86400
+-- Lax (not Strict) so it survives the top-level redirect back from the OAuth provider.
+userCookie  = Cookie "directo_user"  "Lax"    2592000
 
--- | Customer session cookie. SameSite=Lax (not Strict) so it survives the
--- top-level redirect back from the OAuth provider.
-userCookie :: Bool -> Text -> Text
-userCookie secure token =
-  "directo_user=" <> token
-    <> "; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000"
-    <> (if secure then "; Secure" else "")
+-- | A Set-Cookie header value.
+setCookie :: Cookie -> Bool -> Text -> Text
+setCookie c secure token = T.intercalate "; " $
+  [ cName c <> "=" <> token, "Path=/", "HttpOnly"
+  , "SameSite=" <> cSameSite c, "Max-Age=" <> tshow (cMaxAge c) ]
+  <> [ "Secure" | secure ]
 
-clearUserCookie :: Bool -> Text
-clearUserCookie secure =
-  "directo_user=deleted; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"
-    <> (if secure then "; Secure" else "")
+clearCookie :: Cookie -> Bool -> Text
+clearCookie c secure = setCookie c { cMaxAge = 0 } secure "deleted"
 
--- | Extract the admin session token from a Cookie header value.
-cookieToken :: Text -> Maybe Text
-cookieToken = namedCookie "directo_admin"
-
--- | Extract the customer session token from a Cookie header value.
-userCookieToken :: Text -> Maybe Text
-userCookieToken = namedCookie "directo_user"
-
-namedCookie :: Text -> Text -> Maybe Text
-namedCookie name header =
-  let pairs = map (T.breakOn "=") (map T.strip (T.splitOn ";" header))
-  in T.drop 1 . snd <$> lookup' name pairs
-  where
-    lookup' k = foldr (\(k', v) acc -> if k' == k then Just (k', v) else acc) Nothing
+-- | The session token carried by a Cookie request header.
+cookieToken :: Cookie -> Text -> Maybe Text
+cookieToken c = lookup (cName c) . kvPairs ";"
