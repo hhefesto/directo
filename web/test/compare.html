@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>directo: Reflex and Bend pages</title></head>
+<body>
+<script type="module">
+  // The cases: each view by its hash, then steps (clicks, typing) done in
+  // both pages. Products come from the backend both pages talk to.
+  import { main } from "./compare.js";
+  const ps = await (await fetch("/api/products")).json();
+  const first = ps[0], out = ps.find((p) => p.stock === 0);
+  const infos = ["lavadoras", "secadoras", "refrigeradores-domesticos", "aire-acondicionado", "extractores-de-aire",
+                 "licuadoras-y-enseres-menores", "motores-y-bombas"];
+  const cart = JSON.stringify({ [first.productId]: 2, [ps[1].productId]: 1 });
+  const cases = [
+    { name: "inicio", hash: "" },
+    { name: "inicio #/", hash: "#/" },
+    { name: "tienda", hash: "#/tienda" },
+    { name: "tienda ?categoria (the hash's category is not applied)", hash: "#/tienda?categoria=Lavadoras" },
+    { name: "producto", hash: "#/producto/" + first.slug },
+    { name: "producto unknown", hash: "#/producto/nope" },
+    { name: "contacto", hash: "#/contacto" },
+    { name: "carrito empty", hash: "#/carrito" },
+    { name: "carrito kept", hash: "#/carrito", store: cart },
+    { name: "carrito unreadable", hash: "#/carrito", store: "{nope" },
+    { name: "cuenta", hash: "#/cuenta" },
+    { name: "checkout hash (not a view: inicio)", hash: "#/checkout" },
+    { name: "pago exito (the cart is not read)", hash: "#/pago/exito?ref=DIR-00000000-0001", store: cart },
+    { name: "pago error", hash: "#/pago/error?ref=x" },
+    { name: "pago pendiente", hash: "#/pago/pendiente?ref=DIR-00000000-0001" },
+    { name: "pago bad kind", hash: "#/pago/nope?ref=x" },
+    { name: "unknown hash", hash: "#/nope" },
+    ...infos.map((s) => ({ name: "info " + s, hash: "#/" + s })),
+    { name: "nav: tienda, a category pill", steps: [["click", ".navlink", "Tienda"], ["click", ".pill", "Cocina"]] },
+    { name: "nav: search", hash: "#/tienda", steps: [["type", ".search", 0, "  " + first.name.slice(0, 4).toUpperCase() + " "]] },
+    { name: "nav: search none", hash: "#/tienda", steps: [["type", ".search", 0, "zzzzqqq"]] },
+    { name: "nav: especialidad", steps: [["click", ".especialidad", 0]] },
+    { name: "nav: card to producto, quantity", steps: [["click", ".card .nm", 0], ["click", ".qtybtn", "+"], ["click", ".qtybtn", "+"], ["click", ".qtybtn", "−"]] },
+    { name: "cart: add from cards", cart: true, steps: [["click", ".card button", 0], ["click", ".card button", 0], ["click", ".card button", 1], ["click", ".carrito-btn"]] },
+    { name: "cart: producto add 3", cart: true, trace: true, hash: "#/producto/" + first.slug,
+      steps: [["click", ".qtybtn", "+"], ["click", ".qtybtn", "+"], ["click", ".cta", "Agregar al carrito"], ["click", ".carrito-btn"]] },
+    { name: "cart: rows", cart: true, hash: "#/carrito", store: cart,
+      steps: [["click", ".qtybtn", "+"], ["click", ".qtybtn", "−"], ["click", ".qtybtn", "−"], ["click", ".danger", 0]] },
+    { name: "cart: to checkout", cart: true, trace: true, hash: "#/carrito", store: cart, steps: [["click", ".cta", "Proceder al pago"]] },
+    { name: "cart: empty, no checkout", hash: "#/carrito", steps: [["click", ".cta", "Proceder al pago"]] },
+    { name: "checkout: fields", hash: "#/carrito", store: cart,
+      steps: [["click", ".cta", "Proceder al pago"], ["type", ".field input", 0, "Ana"], ["type", ".field input", 1, "ana@example.com"]] },
+    { name: "checkout: placed offline", cart: true, hash: "#/carrito", store: cart,
+      steps: [["click", ".cta", "Proceder al pago"], ...["Ana López", "ana@example.com", "442 1", "Calle", "1", "Centro", "76000", "Querétaro", "Qro", "  "]
+        .map((v, i) => ["type", ".field input", i, v]), ["click", ".cta", "Continuar al pago"]] },
+    { name: "contact: invalid", hash: "#/contacto", steps: [["type", ".field input", 0, "Ana"], ["click", ".cta", "Enviar mensaje"]] },
+    { name: "contact: sent", hash: "#/contacto", trace: true,
+      steps: [["type", ".field input", 0, "Ana"], ["type", ".field input", 1, "a@b.c"], ["type", "textarea", 0, "Hola"], ["click", ".cta", "Enviar mensaje"]] },
+    { name: "footer: escríbenos", steps: [["click", ".pie-link", "Escríbenos"]] },
+    { name: "header: logo", hash: "#/contacto", steps: [["click", ".logo"]], trace: true },
+  ];
+  if (out) cases.push({ name: "producto out of stock", hash: "#/producto/" + out.slug });
+  await main(cases);
+</script>
+</body></html>

@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Directo — Refacciones para Electrodomésticos en Querétaro</title>
+    <meta name="description" content="Refacciones para electrodomésticos originales a los precios más accesibles en Querétaro. Más de 43 años de experiencia.">
+    <!-- the stylesheets (/static/..., served beside the page) are put here by build.sh: the bundler would look for them as files -->
+  </head>
+  <body>
+    <script type="module">
+      import App from "./Client.bend";
+      import { mount } from "../../bend-frp/runtime.js";
+
+      // What the app asks of the browser (Web.bend's Host effects): the
+      // location's hash, read once at the start and written on each
+      // navigation, and leaving for another address (a hosted checkout, a
+      // provider's sign-in).
+      const host = {
+        hash: () => location.hash,
+        setHash: (h) => { location.hash = h; },
+        go: (url) => { location.href = url; },
+      };
+      mount(App, document.body, host);
+    </script>
+  </body>
+</html>
