@@ -328,6 +328,25 @@ def db.legal.in(ms: List<&2, db.Move>, +m: db.Move) -> Bool:
 def db.legal(+from: T.ty.St, +to: T.ty.St) -> Bool:
   db.legal.in(db.legals(), db.Move{from, to})
 
+# where a state is on an order's way: made, waiting for its payment, paid,
+# shipped, then completed; cancelled is the other end (PROPOSED.bend's
+# `legal_forward`: every legal move goes up, so an order never comes back
+# to a state it left, and is paid, so its stock taken, at most once)
+def db.rank(s: T.ty.St) -> Nat:
+  match s:
+    case T.ty.Created{}:
+      0n
+    case T.ty.PendingPayment{}:
+      1n
+    case T.ty.Paid{}:
+      2n
+    case T.ty.Shipped{}:
+      3n
+    case T.ty.Completed{}:
+      4n
+    case T.ty.Cancelled{}:
+      5n
+
 def db.is.paid(s: T.ty.St) -> Bool:
   match s:
     case T.ty.Paid{}:
