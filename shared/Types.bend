@@ -2,6 +2,7 @@ import Base
 import ../../bend-text/Text.bend as X
 import ../../bend-json/Json.bend as J
 import ../../bend-json/Codec.bend as C
+import ./Int.bend as I
 
 # Types: what the backend and the pages say to each other (shared/src/
 # Directo/Types.hs), as Bend data, with their JSON as aeson's generic
@@ -334,49 +335,16 @@ def ty.Product.of(v: C.js.Val(ty.Product.sh())) -> Maybe<&2, ty.Product>:
       C.js.P{sku, C.js.P{slug, C.js.P{stock, C.js.P{weight, u}}}}}}}}}}}:
       ty.Product.mk(id, sku, slug, name, brand, price, stock, weight, image, active, ty.cat.of.json(cat))
 
-# Admin create/update payload (the product's id is taken from the URL)
+# What the admin's form sends to make or change a product (the product's id
+# is the URL's). Its numbers are Haskell Ints: whatever a request carries
+# within 64 bits, kept as Int.bend's digits (the database refuses what its
+# columns cannot hold, as it does for the Haskell backend).
 type ty.PInput is Data:
-  ty.PInput{sku: String, slug: String, name: String, cat: ty.Cat, brand: String, price: Nat, stock: Nat, weight: Maybe<&2, Nat>, image: Maybe<&2, String>, active: Bool}
+  ty.PInput{sku: String, slug: String, name: String, cat: ty.Cat, brand: String, price: I.in.I, stock: I.in.I, weight: Maybe<&2, I.in.I>, image: Maybe<&2, String>, active: Bool}
 
-def ty.PInput.sh() -> C.js.Sh:
-  ty.f("piActive", ty.bool(), ty.f("piBrand", ty.text(), ty.f("piCategory", ty.text(), ty.f("piImageUrl", ty.opt(ty.text()),
-    ty.f("piName", ty.text(), ty.f("piPriceCents", ty.nat(), ty.f("piSku", ty.text(), ty.f("piSlug", ty.text(),
-    ty.f("piStock", ty.nat(), ty.f("piWeightGrams", ty.opt(ty.nat()), ty.end()))))))))))
-
-def ty.PInput.to(p: ty.PInput) -> C.js.Val(ty.PInput.sh()):
-  match p:
-    case ty.PInput{sku, slug, name, cat, brand, price, stock, weight, image, active}:
-      C.js.P{active, C.js.P{brand, C.js.P{ty.cat.name(cat), C.js.P{image, C.js.P{name, C.js.P{price,
-        C.js.P{sku, C.js.P{slug, C.js.P{stock, C.js.P{weight, Unit{}}}}}}}}}}}
-
-def ty.PInput.mk(sku: String, slug: String, name: String, brand: String, price: Nat, stock: Nat, weight: Maybe<&2, Nat>, image: Maybe<&2, String>, active: Bool, c: Maybe<&2, ty.Cat>) -> Maybe<&2, ty.PInput>:
-  match c:
-    case None{}:
-      None{}
-    case Some{cat}:
-      Some{ty.PInput{sku, slug, name, cat, brand, price, stock, weight, image, active}}
-
-def ty.PInput.of(v: C.js.Val(ty.PInput.sh())) -> Maybe<&2, ty.PInput>:
-  match v:
-    case C.js.P{active, C.js.P{brand, C.js.P{+cat, C.js.P{image, C.js.P{name, C.js.P{price,
-      C.js.P{sku, C.js.P{slug, C.js.P{stock, C.js.P{weight, u}}}}}}}}}}:
-      ty.PInput.mk(sku, slug, name, brand, price, stock, weight, image, active, ty.cat.of.json(cat))
-
+# a cart's line as the storefront sends it (an Int64 and an Int)
 type ty.Item is Data:
-  ty.Item{pid: Nat, qty: Nat}
-
-def ty.Item.sh() -> C.js.Sh:
-  ty.f("ciProductId", ty.nat(), ty.f("ciQuantity", ty.nat(), ty.end()))
-
-def ty.Item.to(i: ty.Item) -> C.js.Val(ty.Item.sh()):
-  match i:
-    case ty.Item{p, q}:
-      C.js.P{p, C.js.P{q, Unit{}}}
-
-def ty.Item.of(v: C.js.Val(ty.Item.sh())) -> ty.Item:
-  match v:
-    case C.js.P{p, C.js.P{q, u}}:
-      ty.Item{p, q}
+  ty.Item{pid: I.in.I, qty: I.in.I}
 
 type ty.Addr is Data:
   ty.Addr{calle: String, numero: String, colonia: String, cp: String, ciudad: String, estado: String, refs: Maybe<&2, String>}
@@ -397,34 +365,6 @@ def ty.Addr.of(v: C.js.Val(ty.Addr.sh())) -> ty.Addr:
 
 type ty.Checkout is Data:
   ty.Checkout{name: String, email: String, phone: String, addr: ty.Addr, items: List<&2, ty.Item>, provider: Maybe<&2, String>}
-
-def ty.Checkout.sh() -> C.js.Sh:
-  ty.f("address", ty.Addr.sh(), ty.f("customerEmail", ty.text(), ty.f("customerName", ty.text(), ty.f("customerPhone", ty.text(),
-    ty.f("items", ty.list(ty.Item.sh()), ty.f("paymentProvider", ty.opt(ty.text()), ty.end()))))))
-
-def ty.items.to(xs: List<&2, ty.Item>) -> List<&2, C.js.Val(ty.Item.sh())>:
-  match xs:
-    case Nil{}:
-      []
-    case Con{x, rest}:
-      ty.Item.to(x) <> ty.items.to(rest)
-
-def ty.items.of(xs: List<&2, C.js.Val(ty.Item.sh())>) -> List<&2, ty.Item>:
-  match xs:
-    case Nil{}:
-      []
-    case Con{x, rest}:
-      ty.Item.of(x) <> ty.items.of(rest)
-
-def ty.Checkout.to(c: ty.Checkout) -> C.js.Val(ty.Checkout.sh()):
-  match c:
-    case ty.Checkout{name, email, phone, addr, items, provider}:
-      C.js.P{ty.Addr.to(addr), C.js.P{email, C.js.P{name, C.js.P{phone, C.js.P{ty.items.to(items), C.js.P{provider, Unit{}}}}}}}
-
-def ty.Checkout.of(v: C.js.Val(ty.Checkout.sh())) -> ty.Checkout:
-  match v:
-    case C.js.P{addr, C.js.P{email, C.js.P{name, C.js.P{phone, C.js.P{items, C.js.P{provider, u}}}}}}:
-      ty.Checkout{name, email, phone, ty.Addr.of(addr), ty.items.of(items), provider}
 
 type ty.Placed is Data:
   ty.Placed{ref: String, url: Maybe<&2, String>}
@@ -543,12 +483,6 @@ def ty.Guia.of(x: C.js.Val(ty.Guia.sh())) -> ty.Guia:
     case C.js.P{v, C.js.P{ls, C.js.P{a, C.js.P{n, C.js.P{p, C.js.P{r, C.js.P{w, u}}}}}}}:
       ty.Guia{r, n, p, ty.Addr.of(a), ty.lines.of(ls), w, v}
 
-def ty.Login.sh() -> C.js.Sh:
-  ty.f("lrPassword", ty.text(), ty.end())
-
-def ty.Ship.sh() -> C.js.Sh:
-  ty.f("srWaybill", ty.text(), ty.end())
-
 # the signed-in customer, as the pages see them
 type ty.User is Data:
   ty.User{name: String, email: String}
@@ -577,19 +511,6 @@ def ty.PayCfg.sh() -> C.js.Sh:
 # a submission of the public Contacto form
 type ty.Contact is Data:
   ty.Contact{name: String, email: String, phone: String, message: String}
-
-def ty.Contact.sh() -> C.js.Sh:
-  ty.f("crEmail", ty.text(), ty.f("crMessage", ty.text(), ty.f("crName", ty.text(), ty.f("crPhone", ty.text(), ty.end()))))
-
-def ty.Contact.to(x: ty.Contact) -> C.js.Val(ty.Contact.sh()):
-  match x:
-    case ty.Contact{n, e, p, m}:
-      C.js.P{e, C.js.P{m, C.js.P{n, C.js.P{p, Unit{}}}}}
-
-def ty.Contact.of(x: C.js.Val(ty.Contact.sh())) -> ty.Contact:
-  match x:
-    case C.js.P{e, C.js.P{m, C.js.P{n, C.js.P{p, u}}}}:
-      ty.Contact{n, e, p, m}
 
 # a stored contact message, as the admin's inbox lists it
 type ty.Message is Data:

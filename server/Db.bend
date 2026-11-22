@@ -1,6 +1,7 @@
 import Base
 import ./Pg.bend as P
 import ../shared/Types.bend as T
+import ../shared/Int.bend as I
 import ../../bend-json/Json.bend as J
 
 # Db: all the SQL (backend/src/Db.hs), each function the same query on the
@@ -133,11 +134,18 @@ def db.products(+cfg: P.pg.Cfg) -> IO(Result<&2, &2, String, List<&2, T.ty.Produ
 def db.products.all(+cfg: P.pg.Cfg) -> IO(Result<&2, &2, String, List<&2, T.ty.Product>>):
   db.list(~T.ty.Product, ~db.product, cfg, P.pg.Q{"SELECT " ++ db.agg(db.product.cols(), "name") ++ " FROM products", []})
 
+def db.mint(m: Maybe<&2, I.in.I>) -> Maybe<&2, String>:
+  match m:
+    case None{}:
+      None{}
+    case Some{i}:
+      Some{I.in.show(i)}
+
 def db.input.args(p: T.ty.PInput) -> List<&2, Maybe<&2, String>>:
   match p:
     case T.ty.PInput{sku, slug, name, cat, brand, price, stock, weight, image, active}:
-      [Some{sku}, Some{slug}, Some{name}, Some{T.ty.cat.name(cat)}, Some{brand}, Some{Nat.show(price)}, Some{Nat.show(stock)},
-       P.pg.opt(weight), image, Some{P.pg.btext(active)}]
+      [Some{sku}, Some{slug}, Some{name}, Some{T.ty.cat.name(cat)}, Some{brand}, Some{I.in.show(price)}, Some{I.in.show(stock)},
+       db.mint(weight), image, Some{P.pg.btext(active)}]
 
 def db.returning(+stmt: String) -> String:
   "WITH r AS (" ++ stmt ++ " RETURNING " ++ db.product.cols() ++ ") SELECT " ++ db.agg1(db.product.cols()) ++ " FROM r"
@@ -396,12 +404,12 @@ def db.waybill.set(+cfg: P.pg.Cfg, +oid: String, +w: String) -> IO(Result<&2, &2
 # why a cart is refused (OrderError)
 type db.Why is Data:
   db.Empty{}
-  db.Unknown{pid: Nat}
+  db.Unknown{pid: I.in.I}
   db.Short{name: String}
 
 # a cart's line: the product as read, and how many
 type db.Got is Data:
-  db.Got{p: T.ty.Product, q: Nat}
+  db.Got{p: T.ty.Product, q: I.in.I}
 
 def db.find.at(hit: Bool, p: T.ty.Product, more: Unit -> Maybe<&2, T.ty.Product>) -> Maybe<&2, T.ty.Product>:
   match hit:
@@ -431,12 +439,12 @@ def db.product.price(p: T.ty.Product) -> Nat:
       price
 
 # the product with this id among those read
-def db.find(ps: List<&2, T.ty.Product>, +pid: Nat) -> Maybe<&2, T.ty.Product>:
+def db.find(ps: List<&2, T.ty.Product>, +pid: I.in.I) -> Maybe<&2, T.ty.Product>:
   match ps:
     case Nil{}:
       None{}
     case Con{+p, rest}:
-      db.find.at(Nat.is_eq(db.product.id(p), pid), p, u => db.find(rest, pid))
+      db.find.at(I.in.eq(I.in.of.nat(db.product.id(p)), pid), p, u => db.find(rest, pid))
 
 def db.cart.cons(g: db.Got, r: Result<&2, &2, db.Why, List<&2, db.Got>>) -> Result<&2, &2, db.Why, List<&2, db.Got>>:
   match r:
@@ -445,19 +453,19 @@ def db.cart.cons(g: db.Got, r: Result<&2, &2, db.Why, List<&2, db.Got>>) -> Resu
     case Done{gs}:
       Done{g <> gs}
 
-def db.cart.enough(ok: Bool, +p: T.ty.Product, +q: Nat, more: Unit -> Result<&2, &2, db.Why, List<&2, db.Got>>) -> Result<&2, &2, db.Why, List<&2, db.Got>>:
+def db.cart.enough(ok: Bool, +p: T.ty.Product, +q: I.in.I, more: Unit -> Result<&2, &2, db.Why, List<&2, db.Got>>) -> Result<&2, &2, db.Why, List<&2, db.Got>>:
   match ok:
     case True{}:
       db.cart.cons(db.Got{p, q}, more(Unit{}))
     case False{}:
       Fail{db.Short{db.product.name(p)}}
 
-def db.cart.item(m: Maybe<&2, T.ty.Product>, +pid: Nat, +q: Nat, more: Unit -> Result<&2, &2, db.Why, List<&2, db.Got>>) -> Result<&2, &2, db.Why, List<&2, db.Got>>:
+def db.cart.item(m: Maybe<&2, T.ty.Product>, +pid: I.in.I, +q: I.in.I, more: Unit -> Result<&2, &2, db.Why, List<&2, db.Got>>) -> Result<&2, &2, db.Why, List<&2, db.Got>>:
   match m:
     case None{}:
       Fail{db.Unknown{pid}}
     case Some{+p}:
-      db.cart.enough(Nat.is_ge(db.product.stock(p), q), p, q, more)
+      db.cart.enough(I.in.le.nat(q, db.product.stock(p)), p, q, more)
 
 def db.cart.go(items: List<&2, T.ty.Item>, +ps: List<&2, T.ty.Product>) -> Result<&2, &2, db.Why, List<&2, db.Got>>:
   match items:
@@ -477,18 +485,12 @@ def db.cart.check(items: List<&2, T.ty.Item>, +ps: List<&2, T.ty.Product>) -> Re
     case Con{i, rest}:
       db.cart.go(Con{i, rest}, ps)
 
-# what the lines cost
-def db.total(gs: List<&2, db.Got>) -> Nat:
-  match gs:
-    case Nil{}:
-      0n
-    case Con{db.Got{p, q}, rest}:
-      Nat.add(Nat.mul(db.product.price(p), q), db.total(rest))
-
+# a line as the providers are told it (only an order placed is: its
+# quantities are positive and no more than a product's stock)
 def db.got.line(g: db.Got) -> T.ty.Line:
   match g:
     case db.Got{T.ty.Product{id, sku, slug, name, cat, brand, price, stock, weight, image, active}, q}:
-      T.ty.Line{name, sku, q, price, weight}
+      T.ty.Line{name, sku, Maybe.default(&2, Nat, I.in.nat(q), 0n), price, weight}
 
 # the order's lines, as the payment providers are told them
 def db.got.lines(gs: List<&2, db.Got>) -> List<&2, T.ty.Line>:
@@ -508,7 +510,7 @@ def db.mweight(m: Maybe<&2, Nat>) -> J.js.Json:
 def db.got.json(g: db.Got) -> J.js.Json:
   match g:
     case db.Got{T.ty.Product{id, sku, slug, name, cat, brand, price, stock, weight, image, active}, q}:
-      J.js.Obj{["name", "pid", "price", "q", "sku", "weight"], [J.js.Str{name}, J.js.nat(id), J.js.nat(price), J.js.nat(q), J.js.Str{sku}, db.mweight(weight)]}
+      J.js.Obj{["name", "pid", "price", "q", "sku", "weight"], [J.js.Str{name}, J.js.nat(id), J.js.nat(price), I.in.json(q), J.js.Str{sku}, db.mweight(weight)]}
 
 def db.gots.json(gs: List<&2, db.Got>) -> List<&2, J.js.Json>:
   match gs:
@@ -522,7 +524,7 @@ def db.ids.go(items: List<&2, T.ty.Item>) -> List<&2, String>:
     case Nil{}:
       []
     case Con{T.ty.Item{pid, q}, rest}:
-      Nat.show(pid) <> db.ids.go(rest)
+      I.in.show(pid) <> db.ids.go(rest)
 
 # the cart's product ids as a PostgreSQL array literal
 def db.ids(items: List<&2, T.ty.Item>) -> String:
@@ -541,15 +543,16 @@ def db.placed.got(r: Result<&2, &2, String, J.js.Json>) -> Result<&2, &2, String
 
 # The order, its items and its first event, in one transaction; its id and
 # reference (DIR-YYYYMMDD-NNNN: the day in UTC, the next of order_ref_seq,
-# at least four digits)
+# at least four digits). Its total is summed here, in 64 bits as Haskell's
+# Int, so a total too big for its column is refused as it is there.
 def db.order.insert(+cfg: P.pg.Cfg, c: T.ty.Checkout, +gs: List<&2, db.Got>) -> IO(Result<&2, &2, String, db.Made>):
   match c:
     case T.ty.Checkout{name, email, phone, T.ty.Addr{calle, numero, colonia, cp, ciudad, estado, refs}, items, provider}:
       IO.bind(Result<&2, &2, String, J.js.Json>, Result<&2, &2, String, db.Made>,
         P.pg.run(cfg, True{}, [P.pg.Q{
-          "WITH s AS (SELECT nextval('order_ref_seq')::int::text AS n), o AS (INSERT INTO orders (order_ref, status, customer_name, customer_email, customer_phone, calle, numero, colonia, codigo_postal, ciudad, estado, referencias, total_cents) SELECT 'DIR-' || to_char(now() AT TIME ZONE 'UTC', 'YYYYMMDD') || '-' || CASE WHEN length(s.n) >= 4 THEN s.n ELSE lpad(s.n, 4, '0') END, 'created', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11 FROM s RETURNING id, order_ref), i AS (INSERT INTO order_items (order_id, product_id, quantity, unit_price_cents, product_name, product_sku, weight_grams) SELECT o.id, x.pid, x.q, x.price, x.name, x.sku, x.weight FROM o, jsonb_to_recordset($12::jsonb) AS x(pid bigint, q int, price int, name text, sku text, weight int)), e AS (INSERT INTO order_events (order_id, from_status, to_status, note) SELECT id, NULL, 'created', 'pedido creado' FROM o) SELECT jsonb_build_array(id, order_ref) FROM o",
+          "WITH s AS (SELECT nextval('order_ref_seq')::int::text AS n), o AS (INSERT INTO orders (order_ref, status, customer_name, customer_email, customer_phone, calle, numero, colonia, codigo_postal, ciudad, estado, referencias, total_cents) SELECT 'DIR-' || to_char(now() AT TIME ZONE 'UTC', 'YYYYMMDD') || '-' || CASE WHEN length(s.n) >= 4 THEN s.n ELSE lpad(s.n, 4, '0') END, 'created', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, (SELECT sum(t.price::bigint * t.q) FROM jsonb_to_recordset($11::jsonb) AS t(price int, q bigint)) FROM s RETURNING id, order_ref), i AS (INSERT INTO order_items (order_id, product_id, quantity, unit_price_cents, product_name, product_sku, weight_grams) SELECT o.id, x.pid, x.q, x.price, x.name, x.sku, x.weight FROM o, jsonb_to_recordset($11::jsonb) AS x(pid bigint, q int, price int, name text, sku text, weight int)), e AS (INSERT INTO order_events (order_id, from_status, to_status, note) SELECT id, NULL, 'created', 'pedido creado' FROM o) SELECT jsonb_build_array(id, order_ref) FROM o",
           [Some{name}, Some{email}, Some{phone}, Some{calle}, Some{numero}, Some{colonia}, Some{cp}, Some{ciudad}, Some{estado}, refs,
-           Some{Nat.show(db.total(gs))}, Some{J.js.show(J.js.Arr{db.gots.json(gs)})}]}]),
+           Some{J.js.show(J.js.Arr{db.gots.json(gs)})}]}]),
         r => IO.pure(Result<&2, &2, String, db.Made>, db.placed.got(r)))
 
 # A cart's outcome: refused (why), or placed (its id, reference, lines), or

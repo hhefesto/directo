@@ -7,7 +7,9 @@ import ./Util.bend as U
 import ./OAuth.bend as O
 import ./Pay.bend as Py
 import ./Conn.bend as Cn
+import ./Req.bend as Q
 import ../shared/Types.bend as T
+import ../shared/Int.bend as I
 import ../../bend-route/Route.bend as R
 import ../../bend-wire/Wire.bend as W
 import ../../bend-wire/Serve.bend as Sv
@@ -350,24 +352,26 @@ def sv.pick(+en: List<&2, String>, m: Maybe<&2, String>) -> Maybe<&2, String>:
     case Some{+p}:
       sv.pick.at(sv.elem(en, p), p, en)
 
-# an Int64 capture: its text, or servant's 400 when out of bounds
-def sv.int.at(-A: Data, big: Bool, +text: String) -> sv.H(A, String):
-  match big:
-    case True{}:
-      sv.stop(A, String, R.rt.Err{400, [], "out of bounds: `" ++ text ++ "' (should be between -9223372036854775808 and 9223372036854775807)"})
-    case False{}:
-      sv.H.pure(A, String, text)
+def sv.int.got(-A: Data, r: Result<&2, &2, String, I.in.I>) -> sv.H(A, String):
+  match r:
+    case Done{i}:
+      sv.H.pure(A, String, I.in.show(i))
+    case Fail{m}:
+      sv.stop(A, String, R.rt.Err{400, [], m})
 
-# 2^63
-def sv.two63() -> Nat:
-  Nat.mul(Nat.mul(2147483648n, 2147483648n), 2n)
+# an Int64 capture's text in its one form ("+05" is "5"), or servant's 400
+# (sv.app has answered one that does not read before routing)
+def sv.int(-A: Data, +s: String) -> sv.H(A, String):
+  sv.int.got(A, I.in.read(s))
 
-def sv.int(-A: Data, i: R.rt.Int) -> sv.H(A, String):
-  match i:
-    case R.rt.Int{True{}, +n}:
-      sv.int.at(A, Nat.is_gt(n, sv.two63()), "-" ++ Nat.show(n))
-    case R.rt.Int{False{}, +n}:
-      sv.int.at(A, Nat.is_ge(n, sv.two63()), Nat.show(n))
+# a request's body as servant reads it (aeson, Req.bend), or the 400 in
+# aeson's words
+def sv.body(-A: Data, -X: Data, r: Result<&2, &2, String, X>) -> sv.H(A, X):
+  match r:
+    case Done{x}:
+      sv.H.pure(A, X, x)
+    case Fail{m}:
+      sv.stop(A, X, R.rt.Err{400, [], m})
 
 def sv.products(ps: List<&2, T.ty.Product>) -> List<&2, C.js.Val(T.ty.Product.sh())>:
   match ps:
@@ -544,8 +548,10 @@ def sv.checkout(+env: sv.Env, +c: Maybe<&2, String>, +co: T.ty.Checkout) -> sv.H
     sv.placed(env, c, sv.want(co), p)
 
 # POST /api/orders (checkoutH)
-def sv.h.checkout(+env: sv.Env, +c: Maybe<&2, String>, v: C.js.Val(T.ty.Checkout.sh())) -> IO(R.rt.Reply<sv.Placed()>):
-  sv.run(sv.Placed(), sv.checkout(env, c, T.ty.Checkout.of(v)))
+def sv.h.checkout(+env: sv.Env, +c: Maybe<&2, String>, +body: List<&2, U32>) -> IO(R.rt.Reply<sv.Placed()>):
+  sv.run(sv.Placed(), do sv.H<sv.Placed(), R.rt.Reply<sv.Placed()>>:
+    +co : T.ty.Checkout <- sv.body(sv.Placed(), T.ty.Checkout, Q.rq.checkout(body))
+    sv.checkout(env, c, co))
 
 
 def sv.is(m: Maybe<&2, String>, +s: String) -> Bool:
@@ -636,8 +642,10 @@ def sv.contact(+env: sv.Env, c: T.ty.Contact) -> sv.H(J.js.Json, R.rt.Reply<J.js
         return sv.nc(J.js.Json, [])
 
 # POST /api/contact (contactH)
-def sv.h.contact(+env: sv.Env, v: C.js.Val(T.ty.Contact.sh())) -> IO(R.rt.Reply<J.js.Json>):
-  sv.run(J.js.Json, sv.contact(env, T.ty.Contact.of(v)))
+def sv.h.contact(+env: sv.Env, +body: List<&2, U32>) -> IO(R.rt.Reply<J.js.Json>):
+  sv.run(J.js.Json, do sv.H<J.js.Json, R.rt.Reply<J.js.Json>>:
+    c : T.ty.Contact <- sv.body(J.js.Json, T.ty.Contact, Q.rq.contact(body))
+    sv.contact(env, c))
 
 # GET /api/auth/config
 def sv.h.authcfg(+env: sv.Env) -> IO(R.rt.Reply<C.js.Val(T.ty.AuthCfg.sh())>):
@@ -776,8 +784,9 @@ def sv.is.payment(+j: J.js.Json) -> Bool:
 # POST /api/webhooks/mercadopago (mpWebhookH): a payment notification,
 # its signature checked, the payment looked up and applied to its order;
 # always 200
-def sv.h.mp(+env: sv.Env, sig: Maybe<&2, String>, rid: Maybe<&2, String>, +j: J.js.Json) -> IO(R.rt.Reply<J.js.Json>):
+def sv.h.mp(+env: sv.Env, sig: Maybe<&2, String>, rid: Maybe<&2, String>, +body: List<&2, U32>) -> IO(R.rt.Reply<J.js.Json>):
   sv.run(J.js.Json, do sv.H<J.js.Json, R.rt.Reply<J.js.Json>>:
+    +j : J.js.Json <- sv.body(J.js.Json, J.js.Json, Q.rq.value(body))
     u : Unit <- sv.for(J.js.Json, String, U.ut.id("id", U.ut.field("data", Some{j})), d => sv.mp.data(env, sv.is.payment(j), sig, rid, d))
     return sv.nc(J.js.Json, []))
 
@@ -810,12 +819,11 @@ def sv.admin.in(+env: sv.Env, ok: Bool) -> sv.H(J.js.Json, R.rt.Reply<J.js.Json>
         return sv.nc(J.js.Json, [W.wr.H{"Set-Cookie", Au.au.set(Au.au.admin(), sv.secure(env), token)}])
 
 # POST /api/admin/login (loginH)
-def sv.h.admin.login(+env: sv.Env, v: C.js.Val(T.ty.Login.sh())) -> IO(R.rt.Reply<J.js.Json>):
-  match v:
-    case C.js.P{+pw, u}:
-      sv.run(J.js.Json, do sv.H<J.js.Json, R.rt.Reply<J.js.Json>>:
-        ok : Bool <- sv.io(J.js.Json, Bool, sv.check(sv.hash(env), pw))
-        sv.admin.in(env, ok))
+def sv.h.admin.login(+env: sv.Env, +body: List<&2, U32>) -> IO(R.rt.Reply<J.js.Json>):
+  sv.run(J.js.Json, do sv.H<J.js.Json, R.rt.Reply<J.js.Json>>:
+    +pw : String <- sv.body(J.js.Json, String, Q.rq.login(body))
+    ok : Bool <- sv.io(J.js.Json, Bool, sv.check(sv.hash(env), pw))
+    sv.admin.in(env, ok))
 
 # POST /api/admin/logout (logoutH)
 def sv.h.admin.logout(+env: sv.Env, +c: Maybe<&2, String>) -> IO(R.rt.Reply<J.js.Json>):
@@ -839,33 +847,10 @@ def sv.admin(-A: Data, +env: sv.Env, c: Maybe<&2, String>) -> sv.H(A, Unit):
 def sv.Prod() -> Data:
   C.js.Val(T.ty.Product.sh())
 
-def sv.cat.of(v: C.js.Val(T.ty.PInput.sh())) -> String:
-  match v:
-    case C.js.P{a, C.js.P{b, C.js.P{c, rest}}}:
-      c
-
-def sv.tag(c: T.ty.Cat) -> String:
-  "\"" ++ T.ty.cat.name(c) ++ "\""
-
-def sv.tags.go(cs: List<&2, T.ty.Cat>) -> List<&2, String>:
-  match cs:
-    case Nil{}:
-      []
-    case Con{c, rest}:
-      sv.tag(c) <> sv.tags.go(rest)
-
-def sv.pinput.got(-A: Data, m: Maybe<&2, T.ty.PInput>, +cat: String) -> sv.H(A, T.ty.PInput):
-  match m:
-    case Some{p}:
-      sv.H.pure(A, T.ty.PInput, p)
-    case None{}:
-      sv.stop(A, T.ty.PInput, R.rt.Err{400, [], "Error in $.piCategory: parsing Directo.Types.Category failed, expected one of the tags ["
-        ++ String.join(sv.tags.go(T.ty.cats()), ",") ++ "], but found tag " ++ J.js.show(J.js.Str{cat})})
-
-# a product's input, its category read (aeson refuses an unknown one while
-# reading the body, so before the session is checked)
-def sv.pinput(-A: Data, +v: C.js.Val(T.ty.PInput.sh())) -> sv.H(A, T.ty.PInput):
-  sv.pinput.got(A, T.ty.PInput.of(v), sv.cat.of(v))
+# a product's input (its body read before the session is checked, as
+# servant reads it)
+def sv.pinput(-A: Data, +body: List<&2, U32>) -> sv.H(A, T.ty.PInput):
+  sv.body(A, T.ty.PInput, Q.rq.pinput(body))
 
 # the protected routes (ProtectedAPI), each after the session's check
 
@@ -880,23 +865,23 @@ def sv.h.a.products(+env: sv.Env, +c: Maybe<&2, String>) -> IO(R.rt.Reply<sv.Pro
     ps : List<&2, T.ty.Product> <- sv.q(sv.Prods(), List<&2, T.ty.Product>, D.db.products.all(sv.pg(env)))
     return sv.ok(sv.Prods(), sv.products(ps)))
 
-def sv.h.a.add(+env: sv.Env, +c: Maybe<&2, String>, +v: C.js.Val(T.ty.PInput.sh())) -> IO(R.rt.Reply<sv.Prod()>):
+def sv.h.a.add(+env: sv.Env, +c: Maybe<&2, String>, +body: List<&2, U32>) -> IO(R.rt.Reply<sv.Prod()>):
   sv.run(sv.Prod(), do sv.H<sv.Prod(), R.rt.Reply<sv.Prod()>>:
-    p : T.ty.PInput <- sv.pinput(sv.Prod(), v)
+    p : T.ty.PInput <- sv.pinput(sv.Prod(), body)
     u : Unit <- sv.admin(sv.Prod(), env, c)
     x : T.ty.Product <- sv.q(sv.Prod(), T.ty.Product, D.db.product.insert(sv.pg(env), p))
     return sv.ok(sv.Prod(), T.ty.Product.to(x)))
 
-def sv.h.a.put(+env: sv.Env, +c: Maybe<&2, String>, i: R.rt.Int, +v: C.js.Val(T.ty.PInput.sh())) -> IO(R.rt.Reply<sv.Prod()>):
+def sv.h.a.put(+env: sv.Env, +c: Maybe<&2, String>, +i: String, +body: List<&2, U32>) -> IO(R.rt.Reply<sv.Prod()>):
   sv.run(sv.Prod(), do sv.H<sv.Prod(), R.rt.Reply<sv.Prod()>>:
     +id : String <- sv.int(sv.Prod(), i)
-    p : T.ty.PInput <- sv.pinput(sv.Prod(), v)
+    p : T.ty.PInput <- sv.pinput(sv.Prod(), body)
     u : Unit <- sv.admin(sv.Prod(), env, c)
     m : Maybe<&2, T.ty.Product> <- sv.q(sv.Prod(), Maybe<&2, T.ty.Product>, D.db.product.update(sv.pg(env), id, p))
     x : T.ty.Product <- sv.or(sv.Prod(), T.ty.Product, m, sv.no(sv.Prod(), 404))
     return sv.ok(sv.Prod(), T.ty.Product.to(x)))
 
-def sv.h.a.del(+env: sv.Env, +c: Maybe<&2, String>, i: R.rt.Int) -> IO(R.rt.Reply<J.js.Json>):
+def sv.h.a.del(+env: sv.Env, +c: Maybe<&2, String>, +i: String) -> IO(R.rt.Reply<J.js.Json>):
   sv.run(J.js.Json, do sv.H<J.js.Json, R.rt.Reply<J.js.Json>>:
     +id : String <- sv.int(J.js.Json, i)
     u : Unit <- sv.admin(J.js.Json, env, c)
@@ -919,7 +904,7 @@ def sv.h.a.orders(+env: sv.Env, +c: Maybe<&2, String>, s: Maybe<&2, String>) -> 
 def sv.Det() -> Data:
   C.js.Val(T.ty.Detail.sh())
 
-def sv.h.a.order(+env: sv.Env, +c: Maybe<&2, String>, i: R.rt.Int) -> IO(R.rt.Reply<sv.Det()>):
+def sv.h.a.order(+env: sv.Env, +c: Maybe<&2, String>, +i: String) -> IO(R.rt.Reply<sv.Det()>):
   sv.run(sv.Det(), do sv.H<sv.Det(), R.rt.Reply<sv.Det()>>:
     +id : String <- sv.int(sv.Det(), i)
     u : Unit <- sv.admin(sv.Det(), env, c)
@@ -930,7 +915,7 @@ def sv.h.a.order(+env: sv.Env, +c: Maybe<&2, String>, i: R.rt.Int) -> IO(R.rt.Re
 def sv.Gui() -> Data:
   C.js.Val(T.ty.Guia.sh())
 
-def sv.h.a.guia(+env: sv.Env, +c: Maybe<&2, String>, i: R.rt.Int) -> IO(R.rt.Reply<sv.Gui()>):
+def sv.h.a.guia(+env: sv.Env, +c: Maybe<&2, String>, +i: String) -> IO(R.rt.Reply<sv.Gui()>):
   sv.run(sv.Gui(), do sv.H<sv.Gui(), R.rt.Reply<sv.Gui()>>:
     +id : String <- sv.int(sv.Gui(), i)
     u : Unit <- sv.admin(sv.Gui(), env, c)
@@ -947,7 +932,7 @@ def sv.ensure(ok: Bool) -> R.rt.Reply<J.js.Json>:
       sv.say(J.js.Json, 409, "transición inválida")
 
 # an order moved by the admin (transitionH)
-def sv.h.a.move(+env: sv.Env, +c: Maybe<&2, String>, i: R.rt.Int, +to: T.ty.St, +note: Maybe<&2, String>) -> IO(R.rt.Reply<J.js.Json>):
+def sv.h.a.move(+env: sv.Env, +c: Maybe<&2, String>, +i: String, +to: T.ty.St, +note: Maybe<&2, String>) -> IO(R.rt.Reply<J.js.Json>):
   sv.run(J.js.Json, do sv.H<J.js.Json, R.rt.Reply<J.js.Json>>:
     +id : String <- sv.int(J.js.Json, i)
     u : Unit <- sv.admin(J.js.Json, env, c)
@@ -964,15 +949,14 @@ def sv.waybill(+env: sv.Env, +id: String, +w: String, moved: Bool) -> sv.H(J.js.
       sv.H.pure(J.js.Json, Bool, False{})
 
 # shipped, with DHL's waybill (shipH)
-def sv.h.a.ship(+env: sv.Env, +c: Maybe<&2, String>, i: R.rt.Int, v: C.js.Val(T.ty.Ship.sh())) -> IO(R.rt.Reply<J.js.Json>):
-  match v:
-    case C.js.P{+w, x}:
-      sv.run(J.js.Json, do sv.H<J.js.Json, R.rt.Reply<J.js.Json>>:
-        +id : String <- sv.int(J.js.Json, i)
-        u : Unit <- sv.admin(J.js.Json, env, c)
-        moved : Bool <- sv.q(J.js.Json, Bool, D.db.transition(sv.pg(env), id, T.ty.Shipped{}, Some{"guía DHL: " ++ w}))
-        ok : Bool <- sv.waybill(env, id, w, moved)
-        return sv.ensure(ok))
+def sv.h.a.ship(+env: sv.Env, +c: Maybe<&2, String>, +i: String, +body: List<&2, U32>) -> IO(R.rt.Reply<J.js.Json>):
+  sv.run(J.js.Json, do sv.H<J.js.Json, R.rt.Reply<J.js.Json>>:
+    +id : String <- sv.int(J.js.Json, i)
+    +w : String <- sv.body(J.js.Json, String, Q.rq.ship(body))
+    u : Unit <- sv.admin(J.js.Json, env, c)
+    moved : Bool <- sv.q(J.js.Json, Bool, D.db.transition(sv.pg(env), id, T.ty.Shipped{}, Some{"guía DHL: " ++ w}))
+    ok : Bool <- sv.waybill(env, id, w, moved)
+    return sv.ensure(ok))
 
 def sv.Custs() -> Data:
   List<&2, C.js.Val(T.ty.Customer.sh())>
@@ -998,7 +982,7 @@ def sv.h.a.messages(+env: sv.Env, +c: Maybe<&2, String>) -> IO(R.rt.Reply<sv.Msg
     ms : List<&2, T.ty.Message> <- sv.q(sv.Msgs(), List<&2, T.ty.Message>, D.db.messages(sv.pg(env)))
     return sv.ok(sv.Msgs(), sv.messages(ms)))
 
-def sv.h.a.read(+env: sv.Env, +c: Maybe<&2, String>, i: R.rt.Int) -> IO(R.rt.Reply<J.js.Json>):
+def sv.h.a.read(+env: sv.Env, +c: Maybe<&2, String>, +i: String) -> IO(R.rt.Reply<J.js.Json>):
   sv.run(J.js.Json, do sv.H<J.js.Json, R.rt.Reply<J.js.Json>>:
     +id : String <- sv.int(J.js.Json, i)
     u : Unit <- sv.admin(J.js.Json, env, c)
@@ -1011,17 +995,17 @@ def sv.h.a.read(+env: sv.Env, +c: Maybe<&2, String>, i: R.rt.Int) -> IO(R.rt.Rep
 # A handler for each route, in Api.bend's order (its type, rt.Server(api),
 # is computed from the API).
 
-def sv.protected(+env: sv.Env, +c: Maybe<&2, String>) -> R.rt.Server(A.ap.protected()):
+def sv.protected(+env: sv.Env, +c: Maybe<&2, String>, +body: List<&2, U32>) -> R.rt.Server(A.ap.protected()):
   (sv.h.a.me(env, c),
   (sv.h.a.products(env, c),
-  (v => sv.h.a.add(env, c, v),
-  (i => v => sv.h.a.put(env, c, i, v),
+  (v => sv.h.a.add(env, c, body),
+  (i => v => sv.h.a.put(env, c, i, body),
   (i => sv.h.a.del(env, c, i),
   (s => sv.h.a.orders(env, c, s),
   (i => sv.h.a.order(env, c, i),
   (i => sv.h.a.guia(env, c, i),
   (i => sv.h.a.move(env, c, i, T.ty.Paid{}, Some{"pago confirmado manualmente"}),
-  (i => v => sv.h.a.ship(env, c, i, v),
+  (i => v => sv.h.a.ship(env, c, i, body),
   (i => sv.h.a.move(env, c, i, T.ty.Completed{}, None{}),
   (i => sv.h.a.move(env, c, i, T.ty.Cancelled{}, Some{"cancelado por administrador"}),
   (sv.h.a.customers(env, c),
@@ -1029,17 +1013,17 @@ def sv.protected(+env: sv.Env, +c: Maybe<&2, String>) -> R.rt.Server(A.ap.protec
   (sv.h.a.messages(env, c),
    i => sv.h.a.read(env, c, i))))))))))))))))
 
-def sv.admin.server(+env: sv.Env) -> R.rt.Server(A.ap.admin()):
-  (v => sv.h.admin.login(env, v),
+def sv.admin.server(+env: sv.Env, +body: List<&2, U32>) -> R.rt.Server(A.ap.admin()):
+  (v => sv.h.admin.login(env, body),
   (c => sv.h.admin.logout(env, c),
-   +c => sv.protected(env, c)))
+   +c => sv.protected(env, c, body)))
 
-def sv.store.server(+env: sv.Env) -> R.rt.Server(A.ap.store()):
+def sv.store.server(+env: sv.Env, +body: List<&2, U32>) -> R.rt.Server(A.ap.store()):
   (sv.h.products(env),
-  (c => v => sv.h.checkout(env, c, v),
+  (c => v => sv.h.checkout(env, c, body),
   (ref => sv.h.status(env, ref),
   (sv.h.paycfg(env),
-  (v => sv.h.contact(env, v),
+  (v => sv.h.contact(env, body),
   (sv.h.authcfg(env),
   (p => sv.h.auth.login(env, p),
   (p => code => st => sv.h.callback(env, p, code, st),
@@ -1047,14 +1031,42 @@ def sv.store.server(+env: sv.Env) -> R.rt.Server(A.ap.store()):
   (c => sv.h.logout(env, c),
   (c => sv.h.myorders(env, c),
   (sig => bs => sv.h.stripe(env, sig, bs),
-   sig => rid => v => sv.h.mp(env, sig, rid, v)))))))))))))
+   sig => rid => v => sv.h.mp(env, sig, rid, body)))))))))))))
 
-def sv.server(+env: sv.Env) -> R.rt.Server(A.ap.api()):
-  (sv.store.server(env), sv.admin.server(env))
+# the handlers, given the request's body (each JSON body is read by its
+# handler, as aeson reads it)
+def sv.server(+env: sv.Env, +body: List<&2, U32>) -> R.rt.Server(A.ap.api()):
+  (sv.store.server(env, body), sv.admin.server(env, body))
 
-# a request answered
+def sv.bad.at(r: Result<&2, &2, String, I.in.I>, more: Unit -> Maybe<&2, String>) -> Maybe<&2, String>:
+  match r:
+    case Fail{m}:
+      Some{m}
+    case Done{i}:
+      more(Unit{})
+
+# the first id that does not read: why not
+def sv.bad(ps: List<&2, String>) -> Maybe<&2, String>:
+  match ps:
+    case Nil{}:
+      None{}
+    case Con{+p, rest}:
+      sv.bad.at(I.in.read(p), u => sv.bad(rest))
+
+def sv.routed(+env: sv.Env, +req: W.wr.Req, bad: Maybe<&2, String>) -> IO(W.wr.Resp):
+  match bad:
+    case Some{m}:
+      IO.pure(W.wr.Resp, W.wr.Resp{400, [], W.wr.Text{m}})
+    case None{}:
+      IO.bind(W.wr.Resp, W.wr.Resp, R.rt.serve(A.ap.api(), sv.server(env, W.wr.req.body(req)), req), r => IO.pure(W.wr.Resp, sv.out(r)))
+
+# a request answered: an id that does not read first (Api.bend's ap.ids),
+# else what the API's handler answers
+def sv.app.go(+env: sv.Env, +req: W.wr.Req) -> IO(W.wr.Resp):
+  sv.routed(env, req, sv.bad(A.ap.ids(W.wr.req.path(req))))
+
 def sv.app(env: sv.Env, req: W.wr.Req) -> IO(W.wr.Resp):
-  IO.bind(W.wr.Resp, W.wr.Resp, R.rt.serve(A.ap.api(), sv.server(env), req), r => IO.pure(W.wr.Resp, sv.out(r)))
+  sv.app.go(env, req)
 
 # nothing answered before a body is read
 def sv.pre(env: sv.Env, r: W.wr.Req) -> Maybe<&2, W.wr.Resp>:
