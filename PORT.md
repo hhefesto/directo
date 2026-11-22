@@ -30,13 +30,34 @@ checkout, V007__prune.sql, Util.hs).
 
 ## Order, and where it stands
 
-1. The shared types and their JSON. 
+1. The shared types and their JSON. **Done** (`shared/Types.bend`; the
+   Haskell Ints a request may carry as `shared/Int.bend`'s digits).
 2. The backend, route by route, against the Haskell one on the same requests
    (`server/test/compare.sh`, on a throwaway PostgreSQL made in a temp dir with
-   the real migrations).
-3. The laws of the pure parts (`server/LAWS.bend`, `server/PROOF.bend`).
+   the real migrations). **Done**: every route served; 318 requests, 0
+   differ, every table and sequence the same (`server/README.md` says what
+   is compared and what is not: the providers' own APIs are not called).
+   Request bodies are read as aeson reads them, with its words for a body
+   that does not read (`server/Aeson.bend`, `server/Req.bend`).
+3. The laws of the pure parts. **Done** (`server/PROPOSED.bend`, proved in
+   `server/PROOF.bend`, `--verdict` too; `server/test/mutants.sh`: 7
+   mutants killed).
 4. The pages: the storefront and the admin on bend-frp.
 5. The flake and the NixOS module.
+
+## Found on the way
+
+- bend-route's `rt.TInt` and `rt.TNat` captures read their digits into a
+  Nat, and a Nat past 2^48-1 stops a Bend program ("a Nat past the largest
+  immediate"): a path like `/api/tool/99999999999999999999` would stop a
+  backend built on them (mugen-app's `tool/:i` is a TInt capture; seen
+  here in a probe of `rt.int.read`, not run against mugen-app). bend-json's
+  `C.js.SNat` reads a number into a Nat the same way. Here ids are text
+  captures read by `shared/Int.bend`, and bodies are read by
+  `server/Aeson.bend`; bend-route and bend-json are unchanged (read-only
+  from here).
+- bend-route writes a capture that does not read as "Error parsing capture
+  NAME failed: ..."; servant's body is http-api-data's words alone.
 
 ## Outside Bend
 
