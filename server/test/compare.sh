@@ -11,7 +11,9 @@
 # Set-Cookie and body, after the values that cannot agree are masked: the
 # times rows were made (both read the clock) and fresh UUIDs (sessions,
 # sign-in states). The times' format is compared unmasked too: rows whose
-# times are set to the same values in both databases.
+# times are set to the same values in both databases. At the end each
+# table is compared row by row, and every sequence's last value (an order
+# the database refuses must take the same ids from them as Haskell's does).
 #
 #   server/test/compare.sh BIN [HS_BUNDLE]   (BIN: `bend Main.bend -o BIN`;
 #                                             HS_BUNDLE: .#directo-backend-bundle,
@@ -241,6 +243,70 @@ RAW=1 one GET /api/admin/orders/1 "$AS"
 RAW=1 one GET /api/admin/customers "$AS"
 RAW=1 one GET /api/admin/messages "$AS"
 RAW=1 one GET /api/my-orders "$US"
+# Bodies that do not read, and the edges of what does: each refused in
+# aeson's words (its tokenizer's, or a field's), or read as aeson reads it
+ct() { printf '{"crName":%s,"crEmail":"a@b.c","crPhone":"1","crMessage":"m"}' "$1"; }
+for b in '' '   ' '{' '{"crName"' '{"crName":' '{"crName":"Ana"' '{"crName":"Ana",' '{"crName":"Ana",}' '{"crName":"Ana" "x"}' \
+    '{"crName" 1}' '{,}' '[1,]' '[1 2]' '[' 'nul' 'nulx' 'tru' 'true x' '{} x' '01' '-' '-x' '1.' '1.x' '1e' '1ex' '1e+' '1e+x' \
+    '1E5' '-0' '0.5e-3' '"abc' '"a\x"' '"\u12"' '"\ud800"' '"\udc00"' '"😀"' '"\ud83dx"' '"é"' \
+    'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' "$(printf '\xc3\xa9t\xc3\xa91')" "$(printf '\x01\x0eH\x7f\x1b')" \
+    "$(printf '"a\tb"')" "$(printf '"\xff"')" "$(printf '"\xc0\x80"')" "$(printf '"\xc3\xa9"')" "$(printf '"\xed\xa0\x80"')" \
+    "$(printf '"\xf4\x90\x80\x80"')" "$(printf '"\xe2\x82"')" '{"crName":1,"crEmail":2}' "$(ct null)" "$(ct '"a","crName":2')" \
+    "$(ct '"é \\" \\\\ \/ \b\f\n\r\t"')" "$(ct "$(printf '"\xc3\xa9\xe2\x82\xac\xf0\x9f\x98\x80"')")" '[1,2,3]' '"x"' 'null' '7' ; do
+  one POST /api/contact "" "$b"
+done
+cq() { printf '{"customerName":"Q","customerEmail":"q@example.com","customerPhone":"1","address":%s,"items":[{"ciProductId":%s,"ciQuantity":%s}]%s}' "${4:-$addr}" "$1" "$2" "${3:-}"; }
+for q in 1e30 1.5 -1 0 0.0 2.0 1e2 '"1"' 99999999999999999999 1e-2 10e-1 123456789e-3 1.23e7 0.000001 12345678.9 1234567.8 \
+    9223372036854775807 9223372036854775808 -9223372036854775808 -9223372036854775809 1e19 -1e18 true null '[]'; do
+  one POST /api/orders "" "$(cq 1 "$q")"
+done
+for p in 1.5 9223372036854775807 9223372036854775808 -9223372036854775808 0 '"1"' 1e3; do
+  one POST /api/orders "" "$(cq "$p" 1)"
+done
+one POST /api/orders "" "$(cq 1 1 ',"paymentProvider":5')"
+one POST /api/orders "" "$(cq 1 1 ',"paymentProvider":"nope"')"
+one POST /api/orders "" "$(cq 1 1 '' '{"calle":1}')"
+one POST /api/orders "" "$(cq 1 1 '' '{"calle":"c"}')"
+one POST /api/orders "" "$(cq 1 1 '' '[]')"
+one POST /api/orders "" '{"customerName":"Q","customerEmail":"q@example.com","customerPhone":"1","address":'"$addr"',"items":{}}'
+one POST /api/orders "" '{"customerName":"Q","customerEmail":"q@example.com","customerPhone":"1","address":'"$addr"',"items":[1]}'
+one POST /api/orders "" '{"customerName":"Q","customerEmail":"q@example.com","customerPhone":"1","address":'"$addr"',"items":[{"ciProductId":1}]}'
+one POST /api/orders "" '{"customerName":"Q","customerEmail":"q@example.com","customerPhone":"1","address":'"$addr"',"items":[{"ciProductId":1,"ciQuantity":1},{"ciProductId":1,"ciQuantity":1}]}'
+one POST /api/orders "" '{"customerEmail":"q@example.com","items":7}'
+pj() { printf '{"piSku":"%s","piSlug":"%s","piName":"N","piCategory":%s,"piBrand":"B","piPriceCents":%s,"piStock":%s,"piWeightGrams":%s,"piImageUrl":null,"piActive":%s}' "$1" "$1" "$2" "$3" "$4" "$5" "$6"; }
+one POST /api/admin/products "$AS" "$(pj E-1 '"Otros"' 1 1 null '"yes"')"
+one POST /api/admin/products "$AS" "$(pj E-2 5 1 1 null true)"
+one POST /api/admin/products "$AS" "$(pj E-3 "$(printf '"Se\xc3\xb1al"')" 1 1 null true)"
+one POST /api/admin/products "$AS" "$(pj E-4 '"Otros"' -5 1 null true)"
+one POST /api/admin/products "$AS" "$(pj E-5 '"Otros"' 1 3000000000 null true)"
+one POST /api/admin/products "$AS" "$(pj E-6 '"Otros"' 1 1 '"x"' true)"
+one POST /api/admin/products "$AS" "$(pj E-7 '"Otros"' 1e2 2.0 1e1 false)"
+one POST /api/admin/products "$AS" "$(pj E-8 '"Aires Acondicionados"' 1 1 null true)"
+one PUT /api/admin/products/1 "$AS" "$(pj DIR-0001 '"Cocina"' 1.5 1 null true)"
+one POST /api/admin/login "" '{"lrPassword":null}'
+one POST /api/admin/login "" '"x"'
+one POST /api/admin/login "" '{"lrPassword":"directo"} x'
+one POST /api/admin/orders/1/ship "$AS" '{"srWaybill":5}'
+one POST /api/admin/orders/1/ship "$AS" '{nope'
+one POST /api/webhooks/mercadopago "" '[1,2'
+one POST /api/webhooks/mercadopago "" '{} x'
+one POST /api/webhooks/mercadopago "" ''
+# Ids that do not read, whatever else the request says
+for m in GET POST PUT DELETE; do
+  one $m /api/admin/orders/abc "$AS"
+  one $m /api/admin/products/abc ""
+  one $m /api/admin/messages/x/read "$AS"
+done
+one PUT /api/admin/products/abc "$AS" '{nope'
+one PUT /api/admin/products/abc "$AS" 'x' text/plain
+one GET /api/admin/orders/1/ "$AS"
+one GET /api/admin/orders/%2B5 "$AS"
+one GET /api/admin/orders/%205 "$AS"
+one GET /api/admin/orders//guia "$AS"
+one POST /api/admin/messages/99999999999999999999/read "$AS"
+one GET /api/admin/orders/-0/guia "$AS"
+one GET /api/admin/orders/00000000000000000000001 "$AS"
+one GET /api/admin/orders/abc/nope "$AS"
 # Signing out
 one POST /api/logout "$US"
 one GET /api/me "$US"
@@ -250,7 +316,7 @@ one POST /api/admin/logout ""
 
 echo "$((same + fails)) requests: $same same, $fails differ"
 # the databases after it all, row by row
-for t in products orders order_items order_events contact_messages users user_sessions admin_sessions; do
+for t in products orders order_items order_events contact_messages users user_sessions admin_sessions sequences; do
   q="SELECT * FROM $t ORDER BY 1"
   case $t in
     orders) q="SELECT id, order_ref, status, customer_name, customer_email, total_cents, dhl_waybill, user_id, payment_provider, stripe_session_id, mp_payment_id, mp_status FROM orders ORDER BY id";;
@@ -259,6 +325,7 @@ for t in products orders order_items order_events contact_messages users user_se
     contact_messages) q="SELECT id, name, email, phone, message, read_at IS NULL FROM contact_messages ORDER BY id";;
     users) q="SELECT id, provider, provider_subject, email, name FROM users ORDER BY id";;
     user_sessions|admin_sessions) q="SELECT count(*) FROM $t";;
+    sequences) q="SELECT sequencename, last_value FROM pg_sequences ORDER BY 1";;
   esac
   if cmp -s <(psql -h 127.0.0.1 -p "$PGPORT" -U postgres -d directo -qXtA -c "$q") <(psql -h 127.0.0.1 -p "$PGPORT" -U postgres -d directo_b -qXtA -c "$q"); then
     echo "table $t: SAME"

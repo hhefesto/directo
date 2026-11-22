@@ -541,18 +541,28 @@ def db.placed.got(r: Result<&2, &2, String, J.js.Json>) -> Result<&2, &2, String
     case Done{+j}:
       Done{db.Made{P.pg.nat(P.pg.col(P.pg.cols(j), 0n)), P.pg.text(P.pg.col(P.pg.cols(j), 1n))}}
 
-# The order, its items and its first event, in one transaction; its id and
-# reference (DIR-YYYYMMDD-NNNN: the day in UTC, the next of order_ref_seq,
-# at least four digits). Its total is summed here, in 64 bits as Haskell's
-# Int, so a total too big for its column is refused as it is there.
+# The order, its items and its first event, in one transaction, step by
+# step as createOrder takes them, so that a cart the database refuses
+# leaves its sequences where Haskell's leaves them: the reference's number
+# first (DIR-YYYYMMDD-NNNN: the day in UTC, at least four digits); then the
+# order, its total summed as Haskell's Int sums (modulo 2^64) and its id
+# taken only when that total fits its column (else the statement fails
+# before, as postgresql-simple's literal does); then the items (a quantity
+# below one, or past an int, fails here, the order's id taken); then the
+# event. Its id and reference.
 def db.order.insert(+cfg: P.pg.Cfg, c: T.ty.Checkout, +gs: List<&2, db.Got>) -> IO(Result<&2, &2, String, db.Made>):
   match c:
     case T.ty.Checkout{name, email, phone, T.ty.Addr{calle, numero, colonia, cp, ciudad, estado, refs}, items, provider}:
       IO.bind(Result<&2, &2, String, J.js.Json>, Result<&2, &2, String, db.Made>,
-        P.pg.run(cfg, True{}, [P.pg.Q{
-          "WITH s AS (SELECT nextval('order_ref_seq')::int::text AS n), o AS (INSERT INTO orders (order_ref, status, customer_name, customer_email, customer_phone, calle, numero, colonia, codigo_postal, ciudad, estado, referencias, total_cents) SELECT 'DIR-' || to_char(now() AT TIME ZONE 'UTC', 'YYYYMMDD') || '-' || CASE WHEN length(s.n) >= 4 THEN s.n ELSE lpad(s.n, 4, '0') END, 'created', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, (SELECT sum(t.price::bigint * t.q) FROM jsonb_to_recordset($11::jsonb) AS t(price int, q bigint)) FROM s RETURNING id, order_ref), i AS (INSERT INTO order_items (order_id, product_id, quantity, unit_price_cents, product_name, product_sku, weight_grams) SELECT o.id, x.pid, x.q, x.price, x.name, x.sku, x.weight FROM o, jsonb_to_recordset($11::jsonb) AS x(pid bigint, q int, price int, name text, sku text, weight int)), e AS (INSERT INTO order_events (order_id, from_status, to_status, note) SELECT id, NULL, 'created', 'pedido creado' FROM o) SELECT jsonb_build_array(id, order_ref) FROM o",
-          [Some{name}, Some{email}, Some{phone}, Some{calle}, Some{numero}, Some{colonia}, Some{cp}, Some{ciudad}, Some{estado}, refs,
-           Some{J.js.show(J.js.Arr{db.gots.json(gs)})}]}]),
+        P.pg.run(cfg, True{}, [
+          P.pg.Q{"DO $$ BEGIN PERFORM set_config('directo.ref', nextval('order_ref_seq')::int::text, true); END $$", []},
+          P.pg.Q{"INSERT INTO orders (id, order_ref, status, customer_name, customer_email, customer_phone, calle, numero, colonia, codigo_postal, ciudad, estado, referencias, total_cents) SELECT CASE WHEN t.v BETWEEN -2147483648 AND 2147483647 THEN nextval('orders_id_seq') END, 'DIR-' || to_char(now() AT TIME ZONE 'UTC', 'YYYYMMDD') || '-' || CASE WHEN length(r.n) >= 4 THEN r.n ELSE lpad(r.n, 4, '0') END, 'created', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, t.v::int FROM (SELECT current_setting('directo.ref') AS n) r, (SELECT CASE WHEN w >= 9223372036854775808 THEN w - 18446744073709551616 ELSE w END AS v FROM (SELECT mod(mod(sum(x.price::numeric * x.q), 18446744073709551616) + 18446744073709551616, 18446744073709551616) AS w FROM jsonb_to_recordset($11::jsonb) AS x(price int, q numeric)) s) t",
+            [Some{name}, Some{email}, Some{phone}, Some{calle}, Some{numero}, Some{colonia}, Some{cp}, Some{ciudad}, Some{estado}, refs,
+             Some{J.js.show(J.js.Arr{db.gots.json(gs)})}]},
+          P.pg.Q{"INSERT INTO order_items (order_id, product_id, quantity, unit_price_cents, product_name, product_sku, weight_grams) SELECT currval('orders_id_seq'), x.pid, x.q, x.price, x.name, x.sku, x.weight FROM jsonb_to_recordset($1::jsonb) AS x(pid bigint, q int, price int, name text, sku text, weight int)",
+            [Some{J.js.show(J.js.Arr{db.gots.json(gs)})}]},
+          P.pg.Q{"INSERT INTO order_events (order_id, from_status, to_status, note) VALUES (currval('orders_id_seq'), NULL, 'created', 'pedido creado')", []},
+          P.pg.Q{"SELECT jsonb_build_array(id, order_ref) FROM orders WHERE id = currval('orders_id_seq')", []}]),
         r => IO.pure(Result<&2, &2, String, db.Made>, db.placed.got(r)))
 
 # A cart's outcome: refused (why), or placed (its id, reference, lines), or
