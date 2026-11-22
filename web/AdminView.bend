@@ -297,8 +297,12 @@ def av.dashboard(+s: S.as.S) -> List<&2, W.Html>:
 # Pedidos
 # -------
 
+# An option, picked when it is the select's value: a select is made before
+# its options, so its own value (a property) does not pick one when it is
+# first built (the browser picks the first); its option's `selected` does
+# (a property too: no attribute is written, as Reflex writes none).
 def av.option(+v: String, +label: String, +sel: String) -> W.Html:
-  W.el("option", [W.Prop{"value", v}], [av.t(label)])
+  W.el("option", av.if(List<&2, W.Attr>, String.eq(v, sel), u => [W.Prop{"value", v}, W.Prop{"selected", "true"}], u => [W.Prop{"value", v}]), [av.t(label)])
 
 def av.st.options(sts: List<&2, T.ty.St>, +sel: String) -> List<&2, W.Html>:
   match sts:
@@ -363,12 +367,12 @@ def av.prod.rows(ps: List<&2, T.ty.Product>) -> List<&2, W.Html>:
     case Con{p, rest}:
       av.prod.row(p) <> av.prod.rows(rest)
 
-def av.cat.options(cs: List<&2, T.ty.Cat>) -> List<&2, W.Html>:
+def av.cat.options(cs: List<&2, T.ty.Cat>, +sel: String) -> List<&2, W.Html>:
   match cs:
     case Nil{}:
       []
     case Con{+c, rest}:
-      W.el("option", [W.Prop{"value", T.ty.cat.name(c)}], [av.t(T.ty.cat.label(c))]) <> av.cat.options(rest)
+      av.option(T.ty.cat.name(c), T.ty.cat.label(c), sel) <> av.cat.options(rest, sel)
 
 def av.form.title(m: Maybe<&2, T.ty.Product>) -> String:
   match m:
@@ -384,22 +388,24 @@ def av.form.btns(m: Maybe<&2, T.ty.Product>) -> List<&2, W.Html>:
     case Some{p}:
       [M.cm.btn("cta", "psave", [av.t("Guardar cambios")]), M.cm.button("pdel", [av.t("Desactivar")])]
 
+# productForm. The checkbox's value is "", set after its type, as Reflex's
+# inputElement leaves it (else a checkbox's value reads "on").
 def av.form(+s: S.as.S, f: K.ak.Form) -> List<&2, W.Html>:
   match f:
-    case K.ak.Form{sku, slug, name, brand, cat, price, stock, weight, image, active}:
+    case K.ak.Form{sku, slug, name, brand, +cat, price, stock, weight, image, active}:
       [av.h2(av.form.title(S.as.edit(s))),
        M.cm.el("div", "formgrid",
          [M.cm.field("SKU", [], sku, "pf:sku"), M.cm.field("Slug (URL)", [], slug, "pf:slug"),
           M.cm.field("Nombre", [], name, "pf:name"), M.cm.field("Marca", [], brand, "pf:brand")]),
        M.cm.el("div", "formgrid",
          [M.cm.el("div", "field", [W.el("label", [], [av.t("Categoría")]),
-            W.el("select", [W.Prop{"value", cat}, W.On{"change", "pf:cat"}], av.cat.options(T.ty.cats()))]),
+            W.el("select", [W.Prop{"value", cat}, W.On{"change", "pf:cat"}], av.cat.options(T.ty.cats(), cat))]),
           M.cm.field("Precio (MXN, ej. 495.00)", [], price, "pf:price"), M.cm.field("Stock", [], stock, "pf:stock"),
           M.cm.field("Peso (gramos)", [], weight, "pf:weight")]),
        M.cm.el("div", "formgrid",
          [M.cm.field("Imagen (URL, ej. /static/products/DIR-0001.jpg)", [], image, "pf:image"),
           M.cm.el("div", "field", [W.el("label", [], [av.t("Activo")]),
-            W.el("input", [W.Prop{"type", "checkbox"}, W.Prop{"checked", av.if(String, active, u => "checked", u => "")}, W.On{"change", "pactive"}], [])])]),
+            W.el("input", [W.Prop{"type", "checkbox"}, W.Prop{"checked", av.if(String, active, u => "checked", u => "")}, W.Prop{"value", ""}, W.On{"change", "pactive"}], [])])]),
        M.cm.el("div", "rowbtns", av.form.btns(S.as.edit(s))),
        M.cm.el("p", "error", [av.t(S.as.pErr(s))])]
 
