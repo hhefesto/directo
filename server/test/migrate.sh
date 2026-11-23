@@ -178,7 +178,7 @@ fi
 # writes (psql given as a program that writes it after the first run) stops
 # the run, rolled back
 cat > "$T/psql-race" <<EOF
-#!/usr/bin/env bash
+#!$(command -v bash)
 if [ ! -e "$T/race" ]; then
   touch "$T/race"; psql "\$@"; r=\$?
   psql -h 127.0.0.1 -p $PGPORT -U postgres -d directo_b -qXtA -c "insert into schema_migrations(filename, checksum) values ('V008__probe.sql', 'another')" > /dev/null
