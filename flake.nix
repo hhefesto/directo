@@ -219,7 +219,7 @@
             # every module checks (bend --check-only: ALL PROOFS CHECK); the two
             # programs fail it only for the effects they run (Process.run,
             # files, sockets: "defs that depend on foreign effects"), nothing
-            # else. (PROPOSED.bend's laws are stated there, proved in
+            # else (bend exits 1 there). (PROPOSED.bend's laws are stated there, proved in
             # PROOF.bend: `proofs`.)
             modules = inBendCheck "modules" ''
               touch "$out"
@@ -232,7 +232,7 @@
               done
               for f in Main Migrate; do
                 echo "== server/$f.bend" | tee -a "$out"
-                (cd server && bend "$f.bend" --check-only) 2>&1 | grep -v '^Hint' | tee log
+                (cd server && bend "$f.bend" --check-only || true) 2>&1 | grep -v '^Hint' | tee log
                 [ "$(sed -n 1p log)" = 'SOME PROOFS FAIL' ]
                 sed -n 2p log | grep -Eqx 'Error: [0-9]+ defs rely on unsafe or foreign code:'
                 sed -n 3p log | grep -q '^defs that depend on foreign effects: '
