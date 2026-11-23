@@ -109,7 +109,9 @@ first:
   must be a URL (`postgres://user:password@host/db`) for its password to
   go to PGPASSFILE; a conninfo string (`host=... password=...`) is given
   to psql as it is, on its command line (`server/Conn.bend`), where any
-  user of the machine can read it.
+  user of the machine can read it. Decided 2026-11-23: production uses the
+  URL form. The secret itself was not decrypted to check it; if it holds
+  a conninfo string, rewrite it as a URL before this branch is deployed.
 - The database there was migrated by the Haskell directo-migrate; the
   Bend one reads its rows as its own (`migrate.sh`: each reads the
   other's database, every script Ok).
