@@ -46,6 +46,22 @@ its items and its first event, in one transaction, each step where
 createOrder takes it, so that a cart the database refuses leaves the
 sequences as the Haskell backend leaves them.
 
+**directo-migrate** (`Migrate.bend`) means what Migrate.hs's run of
+postgresql-simple-migration does: the scripts of MIGRATIONS_DIR (but
+dotfiles), sorted by name, each in turn Ok (its row in
+`schema_migrations` has its checksum: the base 64 of its MD5,
+`Md5.bend`), run (no row: its text runs, then its row is written) or
+refused (its row has another checksum: the run stops there, "migration
+error: NAME", and what ran before it is kept, as withTransaction commits
+it); a script that fails rolls all of the run back. The machine: psql
+twice, a read (rolled back) and the writes in one transaction, which first
+checks, under a lock, that the rows are still what the read saw; each
+script given to psql as an argument, which psql sends to the server as it
+is (it reads no backslash commands or variables in it), as
+postgresql-simple's execute_ sends it. A script that cannot be such an
+argument (not UTF-8, a NUL byte, past 128 KiB) is refused before anything
+runs.
+
 ## Laws
 
 `PROPOSED.bend` states them (for the human to move into a `LAWS.bend`, or
@@ -83,6 +99,19 @@ still reads back, so the laws allow it; `compare.sh`'s tables catch it.
 | Payments, webhooks (`Pay.bend`, `Http.bend`) | Mercado Pago and Stripe through curl; their signatures checked in Bend | compare.sh: the webhooks' signatures (Stripe's, Mercado Pago's), their events applied; the providers' own APIs are not called (they would be the real ones) |
 | Google sign-in (`OAuth.bend`) | the code flow through curl; the states in the keeper | compare.sh: the login redirect, refused callbacks; a live code exchange is not made |
 | The connection (`Conn.bend`) | DATABASE_URL's password off psql's command line, into PGPASSFILE | `probe/Conn.bend` |
+| directo-migrate (`Migrate.bend`, `Md5.bend`) | Migrate.hs's run, through psql; the directory read by bend-files' `fs.ls.raw` | `test/migrate.sh` (14 cases, 14 same or ok); `probe/Md5.bend` (17 ok: RFC 1321's test suite, padding's edges) |
+
+`test/migrate.sh` runs both directo-migrates on a throwaway PostgreSQL, on
+the same cases: **14 cases, 14 same (or ok)** (2026-11-22; on PostgreSQL
+16 and 18): the same stdout, exit, schema, rows and `schema_migrations`
+(names, checksums, and which rows share a run's time) for a new database,
+again, each reading the other's database, a new script, a dotfile, a
+changed script, a failing script, an empty and a missing directory, the
+settings missing; then the Bend one's own: a password goes to PGPASSFILE
+(0600), and a row written by another between its read and its writes
+stops the run, rolled back. What differs: the words of an SQL error (the
+Haskell one shows libpq's exception, this one psql's message) and of a
+directory that does not list.
 
 `test/compare.sh` runs both backends on a throwaway PostgreSQL (its own
 data directory in a temp dir, 127.0.0.1 only) with the real migrations, on
@@ -105,17 +134,25 @@ What differs, and why:
 
 ## Outside Bend
 
-- `psql`, for every query (PORT.md: what a pure-Bend PostgreSQL client
-  needs).
+- `psql`, for every query and for the migrations (PORT.md: what a
+  pure-Bend PostgreSQL client needs).
 - `curl`, for HTTPS to Mercado Pago, Stripe and Google (PORT.md: TLS).
 - `chmod`, for PGPASSFILE's mode.
 
 ## Running
 
     bend Main.bend -o directo-backend               # clang in PATH
+    bend Migrate.bend -o directo-migrate
     test/compare.sh ./directo-backend [HS_BUNDLE]    # against the Haskell one
+    test/migrate.sh ./directo-migrate [HS_BUNDLE]    # psql, pg_dump, initdb in PATH
     PATH=<lean4-4.34.0>/bin:$PATH bend PROOF.bend --verdict
     test/mutants.sh                                  # bend and lean in PATH
+
+HS_BUNDLE defaults to `.#directo-backend-bundle-haskell`. The flake builds
+both programs as `.#directo-backend-bundle` (psql, curl and chmod put in
+their PATH), and `nix flake check` runs compare.sh, migrate.sh,
+mutants.sh, the probes and `--verdict` in its sandbox (PORT.md: the
+numbers).
 
 `bend FILE --check-only` on a module that runs programs prints SOME PROOFS
 FAIL for its foreign effects (Process.run, files, sockets): what is

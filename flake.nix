@@ -216,6 +216,31 @@
               done
             '';
 
+            # every module checks (bend --check-only: ALL PROOFS CHECK); the two
+            # programs fail it only for the effects they run (Process.run,
+            # files, sockets: "defs that depend on foreign effects"), nothing
+            # else. (PROPOSED.bend's laws are stated there, proved in
+            # PROOF.bend: `proofs`.)
+            modules = inBendCheck "modules" ''
+              touch "$out"
+              for f in server/{Aeson,Api,Auth,Conn,Db,Http,Md5,OAuth,Pay,Pg,PROOF,Req,Util}.bend shared/{Int,Types}.bend \
+                       web/{Admin,AdminGen,AdminState,AdminTypes,AdminView,Client,ClientGen,ClientNav,ClientState,ClientTypes,ClientView,Common,Gen}.bend; do
+                echo "== $f" | tee -a "$out"
+                (cd "$(dirname "$f")" && bend "$(basename "$f")" --check-only) 2>&1 | grep -v '^Hint' | tee log
+                grep -qx 'ALL PROOFS CHECK' log
+                cat log >> "$out"
+              done
+              for f in Main Migrate; do
+                echo "== server/$f.bend" | tee -a "$out"
+                (cd server && bend "$f.bend" --check-only) 2>&1 | grep -v '^Hint' | tee log
+                [ "$(sed -n 1p log)" = 'SOME PROOFS FAIL' ]
+                sed -n 2p log | grep -Eqx 'Error: [0-9]+ defs rely on unsafe or foreign code:'
+                sed -n 3p log | grep -q '^defs that depend on foreign effects: '
+                [ "$(wc -l < log)" = 3 ]
+                cat log >> "$out"
+              done
+            '';
+
             # the laws of the pure parts: BendTT's kernel says ALL PROOFS CHECK
             proofs = inBendCheck "proofs" ''
               (cd server && bend PROOF.bend --verdict) 2>&1 | tee "$out"
