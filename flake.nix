@@ -255,13 +255,13 @@
               }).config;
               show = mode: let c = eval mode; s = c.systemd.services; in {
                 inherit mode;
-                migrate = s.directo-migrate.serviceConfig.ExecStart;
-                backend = s.directo-backend.serviceConfig.ExecStart;
+                migrate = toString s.directo-migrate.serviceConfig.ExecStart;
+                backend = toString s.directo-backend.serviceConfig.ExecStart;
                 migrateEnv = s.directo-migrate.environment;
                 backendEnv = s.directo-backend.environment;
                 migrateRuntime = s.directo-migrate.serviceConfig.RuntimeDirectory;
                 backendRuntime = s.directo-backend.serviceConfig.RuntimeDirectory;
-                root = c.services.nginx.virtualHosts."directo.example".root;
+                root = toString c.services.nginx.virtualHosts."directo.example".root;
               };
               shown = map show [ "development" "production" ];
               want = [ "${backendBundle}/bin/directo-migrate" "${backendBundle}/bin/directo-backend" "${website}" ];
