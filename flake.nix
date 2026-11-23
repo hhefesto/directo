@@ -89,9 +89,13 @@
           # What the Bend builds see: this repo's Bend halves, with bend-frp
           # and the libraries beside it as their imports expect
           # (../../bend-frp/, ../../bend-NAME/). The checks see the tests and
-          # probes too; the builds do not (a test changed rebuilds nothing).
+          # probes too; the builds do not (a test or a README changed rebuilds
+          # nothing).
           checkFiles = lib.fileset.unions [ ./server ./shared ./web ./backend/migrations ];
-          tests = lib.fileset.unions [ ./server/test ./server/probe ./shared/probe ./web/test ./web/probe ];
+          tests = lib.fileset.unions [
+            ./server/test ./server/probe ./shared/probe ./web/test ./web/probe
+            (lib.fileset.fileFilter (f: f.hasExt "md") ./.)
+          ];
           srcOf = files: lib.fileset.toSource { root = ./.; fileset = files; };
           buildSrc = srcOf (lib.fileset.difference checkFiles tests);
           checkSrc = srcOf checkFiles;
