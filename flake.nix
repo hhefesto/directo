@@ -88,23 +88,26 @@
 
           # What the Bend builds see: this repo's Bend halves, with bend-frp
           # and the libraries beside it as their imports expect
-          # (../../bend-frp/, ../../bend-NAME/)
-          bendSrc = lib.fileset.toSource {
-            root = ./.;
-            fileset = lib.fileset.unions [ ./server ./shared ./web ./backend/migrations ];
-          };
+          # (../../bend-frp/, ../../bend-NAME/). The checks see the tests and
+          # probes too; the builds do not (a test changed rebuilds nothing).
+          checkFiles = lib.fileset.unions [ ./server ./shared ./web ./backend/migrations ];
+          tests = lib.fileset.unions [ ./server/test ./server/probe ./shared/probe ./web/test ./web/probe ];
+          srcOf = files: lib.fileset.toSource { root = ./.; fileset = files; };
+          buildSrc = srcOf (lib.fileset.difference checkFiles tests);
+          checkSrc = srcOf checkFiles;
           bendLibs = [ "wire" "route" "json" "text" "time" "files" "radix" "sha2" "entropy" "bcrypt" ];
-          inBend = name: inputs': script:
+          inBendOf = src: name: inputs': script:
             pkgs.runCommandCC "directo-${name}" { nativeBuildInputs = [ bend ] ++ inputs'; } ''
               export HOME=$TMPDIR
               mkdir w
-              cp -r ${bendSrc} w/directo
+              cp -r ${src} w/directo
               cp -r ${inputs.bend-frp} w/bend-frp
               ${lib.concatMapStrings (n: "cp -r ${inputs."bend-${n}"} w/bend-${n}\n") bendLibs}
               chmod -R u+w w
               cd w/directo
               ${script}
             '';
+          inBend = inBendOf buildSrc;
 
           # What the Bend programs run, Base having no call for it: psql (every
           # query, and the migrations), curl (HTTPS to the payment providers
@@ -143,7 +146,7 @@
 
           # Checks run in the Bend source (bend, lean, PostgreSQL, curl in PATH)
           inBendCheck = name: script:
-            inBend "check-${name}" [ pkgs.clang lean4 pkgs.postgresql pkgs.curl ] ''
+            inBendOf checkSrc "check-${name}" [ pkgs.clang lean4 pkgs.postgresql pkgs.curl ] ''
               ${script}
             '';
         in {
@@ -218,6 +221,12 @@
               (cd server && bend PROOF.bend --verdict) 2>&1 | tee "$out"
               grep -q 'ALL PROOFS CHECK' "$out"
               ! grep -q 'SOME PROOFS FAIL' "$out"
+            '';
+
+            # the laws catch each mistake server/test/mutants.sh makes
+            mutants = inBendCheck "mutants" ''
+              bash server/test/mutants.sh > "$out" 2>&1 || { cat "$out"; exit 1; }
+              cat "$out"
             '';
 
             # directo-migrate in Bend against the Haskell one, on a throwaway
