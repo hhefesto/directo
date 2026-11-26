@@ -1,0 +1,35 @@
+# directo-devops-site
+
+https://directo-devops.hhefesto.dev (not deployed yet): a deck on directo's
+infrastructure for Flox's Infrastructure & Operations team. An OVH lab
+declared with terranix and OpenTofu, installed by nixos-anywhere, deployed
+by deploy-rs, secrets in agenix, and a spec in Bend whose laws are proven
+and rechecked by the BendTT kernel. A [bend-frp](https://github.com/hhefesto/bend-frp)
+page, built the same way as telomare-site (its Doc, Nav, Render, Claims,
+laws and proofs are telomare-site's; the slides are new).
+
+Keys: → or space for the next slide, ← back, Home and End, `a` (or Escape)
+for every slide on one page; `#N` in the address is slide N, `#all` the
+whole deck. Without a script the page is the whole deck as HTML.
+
+## Parts
+
+- `Deck.bend`: the slides, as data. Each claim, table and card carries its
+  kind (measured, claimed, tested, proved, done, decided, lead, open) and
+  its source; the work itself is directo's branch `plan-terranix`
+  (infra/README.md there).
+- `Doc.bend`, `Nav.bend`, `Render.bend`, `Claims.bend`, `web/`: as in
+  telomare-site.
+- `LAWS.bend`, `PROOF.bend`, `proof/`: the navigation's laws, and that
+  every claim names a source.
+
+`nix flake check` runs the proofs (`--verdict`), checks every module and
+builds the site; `nix build .#claims` lists every claim with its kind and
+source.
+
+## Still to do
+
+- Rerun the deck once the lab has run: the drill, the drift, the cache and
+  the bill become measured claims.
+- Serving it: an nginx virtual host on xty (enc) and a DNS record for
+  directo-devops.hhefesto.dev, both with the owner's OK.
