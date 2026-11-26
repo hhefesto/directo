@@ -9,7 +9,7 @@ import ./Nav.bend as N
 
 # Where things are quoted from.
 def br(+s: String) -> String:
-  "directo, branch plan-terranix at b60ae73 (local, not pushed), " ++ s
+  "directo, branch plan-terranix at f82b174 (local, not pushed), " ++ s
 
 def bk(+s: String) -> String:
   "enc (hhefesto's NixOS machines), commit cfd6ef1, " ++ s
@@ -32,11 +32,11 @@ def s.shape() -> D.Slide:
   D.Slide{"The shape", "One source of truth, four tools that read it", [
     D.Pre{"infra/topology.nix ──┬── terranix ──► OpenTofu JSON ──► OVH instance, DNS, buckets, S3 users\n                     │                                   │ tofu output\n                     │                                   ▼\n                     │                            infra/hosts.json (reviewed, committed)\n                     ├── nixosConfigurations.lab ◄────────┘ (the address)\n                     ├── deploy.nodes.lab (deploy-rs)\n                     └── infra/facts.nix ──► Facts.bend ──► spec/Check.bend (the rules, by the kernel)"},
     D.Tbl{["host", "environment", "production", "OpenTofu", "deploy-rs", "CI"], [
-      ["xty", "prod", "yes", "no", "no", "no"],
+      ["xty", "prod", "yes", "reads it; keeps its 2 records", "no", "no"],
       ["olimpo", "dev", "no", "no", "no", "no"],
       ["lab (OVH BHS5, d2-4)", "lab", "no", "yes", "yes", "yes"]],
       br("infra/topology.nix")},
-    D.Claim{D.KDone{}, "No address is typed by hand: the provider assigns it, `nix run .#tf-hosts` writes it to hosts.json from `tofu output`, and the flake reads it. Production is declared only so a check can prove nothing here acts on it.", br("infra/topology.nix, infra/default.nix")}]}
+    D.Claim{D.KDone{}, "No address is typed by hand: the provider assigns it, `nix run .#tf-hosts` writes it to hosts.json from `tofu output`, and the flake reads it. Production is declared so a check can prove nothing here makes, builds or deploys it.", br("infra/topology.nix, infra/default.nix")}]}
 
 def s.where() -> D.Slide:
   D.Slide{"Where Terraform, and where not", "OpenTofu makes things; Nix decides what runs on them", [
@@ -48,7 +48,7 @@ def s.where() -> D.Slide:
       ["secrets", "agenix", "OpenTofu's state holds plain values; secrets never go there"]],
       br("infra/tf/lab.nix, infra/hosts/lab.nix")},
     D.Claim{D.KDecided{}, "OpenTofu runs the configs, through terranix; Terraform itself is one line away, since terranix's JSON is the same for both.", "the owner's answer of 2026-11-26 (terranix, OpenTofu or Terraform)"},
-    D.Claim{D.KTested{}, "Both configs validate offline against the providers' own schemas (ovh/ovh 2.15.0, cloudflare 5.21.1, OpenTofu 1.12.3): `tofu validate`, with the providers from the Nix store.", br("checks.tf-validate")}]}
+    D.Claim{D.KTested{}, "All three configs validate offline against the providers' own schemas (ovh/ovh 2.15.0, cloudflare 5.21.1, hcloud 1.66.0, OpenTofu 1.12.3): `tofu validate`, with the providers from the Nix store.", br("checks.tf-validate")}]}
 
 def s.state() -> D.Slide:
   D.Slide{"State", "Encrypted by OpenTofu, locked, versioned, bootstrapped once", [
@@ -139,6 +139,17 @@ def s.xty() -> D.Slide:
     D.Claim{D.KProved{}, "The twelve laws: the drill's database is never the live one, the dump only reads it, and the verdict fails on a missing, extra or renamed table or on nothing restored.", bk("directo-backup.bend, --verdict")},
     D.Claim{D.KOpen{}, "The 02:15 timer is built into olimpo's system, not switched in yet; the copy to delfos has not run (delfos was off).", bk("olimpo.nix")}]}
 
+def s.tofu() -> D.Slide:
+  D.Slide{"OpenTofu on production", "xty read, never managed; directo's records imported as they are", [
+    D.Pre{"Hetzner Cloud ── data source, read only ──► xty (cx33, Helsinki)\n                                                  │ its address\n                                                  ▼\nCloudflare ── import, prevent_destroy ──► directo.hhefesto.dev\n                                          directo-devops.hhefesto.dev"},
+    D.Ul{[
+      "The server is a data source: OpenTofu reads xty and has no way to change, rebuild or delete it. NixOS on it stays the machines' own repo's, deployed by hand.",
+      "Each record's address is the server's, so if xty moved, the plan would show both records following it. No other record in the zone is OpenTofu's.",
+      "Deleting a kept record is refused twice: by `prevent_destroy`, and by the Bend plan check; a test plan that deletes directo.hhefesto.dev must fail that check, and does."]},
+    D.Claim{D.KMeasured{}, "Planned on 2026-11-26 against the real providers: 2 to import, 0 to add, 0 to change, 0 to destroy, so the declared records match Cloudflare's exactly. The plan check passed it, and the facts check passes on the address it returned.", br("infra/tf/xty.nix; nix run .#tf -- xty plan")},
+    D.Claim{D.KTested{}, "A plan deleting directo.hhefesto.dev is refused.", br("checks.plan-check-xty-must-fail")},
+    D.Claim{D.KOpen{}, "The import is not applied yet (it writes only the encrypted state, and waits for the owner), so the drift test has not run.", br("infra/README.md")}]}
+
 def s.cache() -> D.Slide:
   D.Slide{"A binary cache", "So CI and the lab stop rebuilding Lean and the ghcjs frontend", [
     D.Ul{[
@@ -192,7 +203,7 @@ def s.colophon() -> D.Slide:
 
 def deck() -> List<&2, D.Slide>:
   [s.title(), s.shape(), s.where(), s.state(), s.meaning(), s.proved(), s.facts(), s.plans(), s.gates(),
-   s.person(), s.backups(), s.xty(), s.cache(), s.lessons(), s.fit(), s.next(), s.limits(), s.colophon()]
+   s.person(), s.backups(), s.xty(), s.tofu(), s.cache(), s.lessons(), s.fit(), s.next(), s.limits(), s.colophon()]
 
 # How many slides, less one: the position a deck starts at is N.start of it.
 def last() -> Nat:
