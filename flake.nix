@@ -14,13 +14,39 @@
     flake-parts.url   = "github:hercules-ci/flake-parts";
     haskell-flake.url = "github:srid/haskell-flake";
     agenix.url        = "github:ryantm/agenix";
+
+    # Infrastructure tooling (OpenTofu and its providers, nixos-anywhere,
+    # deploy-rs, Bend) comes from a newer nixpkgs than the app, so the app's
+    # nixpkgs does not move.  See infra/README.md.
+    nixpkgs-infra.url = "github:NixOS/nixpkgs/nixos-unstable";
+    terranix = {
+      url = "github:terranix/terranix";
+      inputs.nixpkgs.follows = "nixpkgs-infra";
+      inputs.flake-parts.follows = "flake-parts";
+    };
+    disko = {
+      url = "github:nix-community/disko";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+    deploy-rs = {
+      url = "github:serokell/deploy-rs";
+      inputs.nixpkgs.follows = "nixpkgs-infra";
+    };
+    # Bend 2 checks the spec (spec/): the laws, and the facts pulled out of
+    # this flake.  `--verdict` rechecks every proof with the BendTT kernel,
+    # which Lean v4.34.0 builds (infra/nix/lean4.nix).  2.0.39, the release
+    # bend-frp, horas and ana build with, so the kernel is one build for all.
+    bend2 = {
+      url = "github:bendlang/bend/0ba4e5ec0d3c9e93d653883b9184488468040001";
+      inputs.nixpkgs.follows = "nixpkgs-infra";
+    };
   };
 
   outputs = inputs@{ self, nixpkgs, flake-parts, haskell-flake, ... }:
     flake-parts.lib.mkFlake { inherit inputs; } {
       systems = [ "x86_64-linux" ];
 
-      imports = [ haskell-flake.flakeModule ];
+      imports = [ haskell-flake.flakeModule ./infra ];
 
       flake.nixosModules.default = import ./nixosModules/default.nix inputs.self;
 

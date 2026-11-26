@@ -1,0 +1,510 @@
+# directo's infrastructure, as a flake-parts module.  infra/README.md says
+# what is where and who may run what; in short:
+#
+#   checks  (anyone, CI)  the spec's proofs, the flake's facts, the OpenTofu
+#                         configs, the lab's system; each gate has a test
+#                         that must fail
+#   apps    (a person)    nix run .#tf -- <state|lab> <plan|apply|...>,
+#                         .#tf-hosts, .#lab-secrets, .#lab-install,
+#                         .#lab-deploy, .#lab-drill
+#
+# Nothing here acts on production: topology.nix declares xty only so that
+# spec/Check.bend can prove no OpenTofu resource, deploy-rs node or CI build
+# names it.
+{ inputs, self, lib, ... }:
+let
+  system = "x86_64-linux";
+  topology = import ./topology.nix;
+  keys = import ../secrets/keys.nix;
+  hostsJson = builtins.fromJSON (builtins.readFile ./hosts.json);
+  addrs = lib.mapAttrs (_: v: v.ipv4) hostsJson.hosts;
+  withFlag = flag: lib.filterAttrs (_: h: h.${flag}) topology.hosts;
+
+  tfConfig = name: inputs.terranix.lib.terranixConfiguration {
+    inherit system;
+    modules = [ ./tf/${name}.nix ];
+    extraArgs = { inherit topology keys; };
+  };
+  tf = { state = tfConfig "state"; lab = tfConfig "lab"; };
+
+  nixosFor = name: inputs.nixpkgs-infra.lib.nixosSystem {
+    specialArgs = { inherit inputs self topology keys; hostName = name; };
+    modules = [ ./hosts/${name}.nix ];
+  };
+
+  # a deploy-rs node exists once OpenTofu has given the host an address
+  deployable = lib.filterAttrs (n: _: addrs ? ${n}) (withFlag "deploy");
+
+  facts = import ./facts.nix { inherit lib; };
+  flakeFacts = facts {
+    hosts = topology.hosts;
+    inherit addrs;
+    tofu = lib.attrNames (tf.lab.config.resource.ovh_cloud_project_instance or { });
+    deploy = lib.attrNames self.deploy.nodes;
+    ci = lib.attrNames self.nixosConfigurations;
+    dns = hostsJson.dns;
+  };
+  # what the checks must catch: production in OpenTofu and deploy-rs, two
+  # hosts on one address, a record off its host's address, an undeclared
+  # OpenTofu host
+  badFacts = facts {
+    hosts = topology.hosts;
+    addrs = { lab = "192.0.2.10"; xty = "192.0.2.10"; };
+    tofu = [ "lab" "xty" ];
+    deploy = [ "lab" "xty" ];
+    ci = [ "lab" ];
+    dns = [{ name = "directo-lab.hhefesto.dev"; host = "lab"; ip = "192.0.2.99"; }];
+  };
+in
+{
+  flake = {
+    nixosConfigurations = lib.mapAttrs (name: _: nixosFor name)
+      (lib.filterAttrs (_: h: h.deploy || h.ci) topology.hosts);
+
+    deploy.nodes = lib.mapAttrs (name: _: {
+      hostname = addrs.${name};
+      sshUser = "root";
+      # as oasis-infra: a rollback that fires on a slow ssh reconnect has
+      # cost an outage (2026-07-07); a person watches each lab deploy instead
+      magicRollback = false;
+      autoRollback = false;
+      profiles.system.path =
+        inputs.deploy-rs.lib.${system}.activate.nixos self.nixosConfigurations.${name};
+    }) deployable;
+  };
+
+  perSystem = { pkgs, ... }:
+    let
+      ipkgs = inputs.nixpkgs-infra.legacyPackages.${system};
+
+      # Bend, with the BendTT kernel `--verdict` checks with: Lean v4.34.0
+      # builds bendtt.lean once, in the store (as bend-frp and ana do)
+      lean4 = ipkgs.callPackage ./nix/lean4.nix { };
+      bendPkg = inputs.bend2.packages.${system}.default;
+      bendtt = ipkgs.runCommandCC "bendtt" { nativeBuildInputs = [ lean4 ]; } ''
+        export HOME=$TMPDIR LEAN_CC=${ipkgs.stdenv.cc}/bin/cc
+        cp ${bendPkg}/libexec/bend/bend2/bendtt.lean .
+        lean -c bendtt.c bendtt.lean
+        leanc -O3 -DNDEBUG bendtt.c -o bendtt
+        install -Dm755 bendtt $out/bin/bendtt
+      '';
+      bend = ipkgs.writeShellScriptBin "bend" ''
+        export BEND_NO_TELEMETRY=1
+        export BENDTT="''${BENDTT:-${bendtt}/bin/bendtt}"
+        exec ${bendPkg}/bin/bend "$@"
+      '';
+
+      tofu = ipkgs.opentofu.withPlugins (p: [ p.ovh_ovh p.cloudflare_cloudflare ]);
+
+      spec = builtins.path { path = ../spec; name = "directo-spec"; };
+
+      # run `script` in a writable copy of spec/, with bend on PATH
+      inSpec = name: script: ipkgs.runCommand "directo-${name}" { nativeBuildInputs = [ bend ipkgs.jq ]; } ''
+        export HOME=$TMPDIR
+        cp -r ${spec} spec
+        chmod -R u+w spec
+        cd spec
+        ${script}
+      '';
+      # the file must check, with the kernel
+      holds = file: ''
+        bend ${file} --verdict > log 2>&1 || { cat log; exit 1; }
+        cat log
+        grep -q 'ALL PROOFS CHECK' log
+        cp log $out
+      '';
+      # the file must not check: a gate that cannot fail proves nothing
+      fails = file: ''
+        if bend ${file} --verdict > log 2>&1; then
+          cat log
+          echo "${file} checked, and it must not: this gate could pass on anything" >&2
+          exit 1
+        fi
+        cat log
+        grep -q 'SOME PROOFS FAIL' log
+        cp log $out
+      '';
+
+      # A saved plan deletes no kept resource: reads `tofu show -json` and
+      # the config, writes PlanFacts.bend, and has Bend check PlanCheck.bend
+      planCheck = ipkgs.writeShellApplication {
+        name = "plan-check";
+        runtimeInputs = [ bend ipkgs.jq ipkgs.coreutils ];
+        text = ''
+          plan=$1 config=$2
+          # addresses Bend can quote plainly; anything else fails closed
+          lit='if all(test("^[A-Za-z0-9._:/@-]+$")) then map("\"" + . + "\"") | "[" + join(", ") + "]" else error("an address Bend cannot quote: \(.)") end'
+          deletes=$(jq -r "[.resource_changes[]? | select(.change.actions | index(\"delete\")) | .address] | $lit" "$plan")
+          keeps=$(jq -r "[(.resource // {}) | to_entries[] | .key as \$t | .value | to_entries[] | select(.value.lifecycle.prevent_destroy == true) | \"\(\$t).\(.key)\"] | $lit" "$config")
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          cp -r ${spec}/. "$work/"
+          chmod -R u+w "$work"
+          {
+            echo "import Base"
+            echo "def deletes() -> List<&2, String>:"
+            echo "  $deletes"
+            echo "def keeps() -> List<&2, String>:"
+            echo "  $keeps"
+          } > "$work/PlanFacts.bend"
+          echo "plan-check: deletes $deletes; kept $keeps"
+          (cd "$work" && bend PlanCheck.bend --verdict)
+        '';
+      };
+
+      # fixtures for planCheck's own tests
+      planDeleting = address: ipkgs.writeText "plan.json" (builtins.toJSON {
+        resource_changes = [
+          { address = "ovh_cloud_project_instance.lab"; change.actions = [ "create" ]; }
+          { inherit address; change.actions = [ "delete" "create" ]; }
+        ];
+      });
+
+      die = ''die () { echo "$*" >&2; exit 1; }'';
+      repoRoot = ''
+        root=$(git rev-parse --show-toplevel 2>/dev/null) || die "run this inside the directo repository"
+        [ -f "$root/infra/topology.nix" ] || die "$root is not directo (no infra/topology.nix)"
+      '';
+      # only a person, at a terminal, outside CI
+      person = what: ''
+        [ -t 0 ] && [ -z "''${CI:-}" ] || die "${what} is run by a person at a terminal, never by CI"
+      '';
+      confirm = phrase: ''
+        printf 'type "%s" to go on: ' "${phrase}"
+        read -r answer
+        [ "$answer" = "${phrase}" ] || die "not confirmed; nothing done"
+      '';
+      ageKey = ''age_key=''${DIRECTO_AGE_KEY:-$HOME/.ssh/hetzner_ed25519}'';
+      # a credential file: present, and readable by its owner only
+      private = var: path: ''
+        ${var}=${path}
+        [ -f "''$${var}" ] || die "missing ''$${var} (infra/README.md says what goes in it)"
+        [ "$(stat -c %a "''$${var}")" = 600 ] || die "''$${var} must be mode 600"
+      '';
+
+      tfApp = ipkgs.writeShellApplication {
+        name = "tf";
+        runtimeInputs = [ tofu planCheck ipkgs.age ipkgs.jq ipkgs.git ipkgs.coreutils ];
+        text = ''
+          ${die}
+          ${repoRoot}
+          [ $# -ge 2 ] || die "usage: tf <state|lab> <plan|apply|destroy|drift|creds|output|show|state|import|validate> [args]"
+          cfg=$1 cmd=$2
+          shift 2
+          case $cfg in
+            state) conf=${tf.state} ;;
+            lab) conf=${tf.lab} ;;
+            *) die "no OpenTofu config named $cfg (state or lab)" ;;
+          esac
+          work=$root/infra/tf/$cfg
+          mkdir -p "$work"
+          cd "$work"
+          ln -sf "$conf" config.tf.json
+
+          # credentials, never printed
+          ${private "ovh_env" "\${DIRECTO_OVH_ENV:-$HOME/ovh-directo-olimpo.env}"}
+          set -a
+          # shellcheck disable=SC1090
+          . "$ovh_env"
+          set +a
+          [ -n "''${TF_VAR_ovh_project:-}" ] || die "$ovh_env sets no TF_VAR_ovh_project"
+          if [ "$cfg" = lab ]; then
+            ${private "cf" "\${DIRECTO_CF_TOKEN_FILE:-$HOME/cloudflare-api-token}"}
+            CLOUDFLARE_API_TOKEN=$(cat "$cf")
+            export CLOUDFLARE_API_TOKEN
+            ${private "s3_env" "$HOME/.config/directo-infra/state-s3.env"}
+            set -a
+            # shellcheck disable=SC1090
+            . "$s3_env"
+            set +a
+          fi
+          ${ageKey}
+          pass=$(age -d -i "$age_key" "$root/secrets/infra/tofu-passphrase.age") || die "cannot decrypt the state passphrase with $age_key"
+          TF_ENCRYPTION=$(cat <<HCL
+          key_provider "pbkdf2" "main" {
+            passphrase = "$pass"
+          }
+          method "aes_gcm" "main" {
+            keys = key_provider.pbkdf2.main
+          }
+          state {
+            method = method.aes_gcm.main
+            enforced = true
+          }
+          plan {
+            method = method.aes_gcm.main
+            enforced = true
+          }
+          HCL
+          )
+          export TF_ENCRYPTION
+          unset pass
+
+          plan () {
+            tofu init -input=false >/dev/null
+            rm -f plan.bin plan.json plan.ok
+            tofu plan -input=false -out=plan.bin "$@"
+            tofu show -json plan.bin > plan.json
+            plan-check plan.json config.tf.json || die "the plan deletes a kept resource: not saved for apply"
+            sha256sum plan.bin > plan.ok
+            echo "saved: $work/plan.bin (apply it with: nix run .#tf -- $cfg apply)"
+          }
+          apply_saved () {
+            if ! { [ -f plan.ok ] && sha256sum -c --quiet plan.ok; }; then
+              die "no checked plan: run nix run .#tf -- $cfg plan first"
+            fi
+            tofu show plan.bin | tail -n 3
+            ${confirm "apply $cfg"}
+            tofu apply -input=false plan.bin
+            rm -f plan.bin plan.json plan.ok
+          }
+
+          case $cmd in
+            plan) plan "$@" ;;
+            apply)
+              ${person "tf apply"}
+              apply_saved ;;
+            destroy)
+              ${person "tf destroy"}
+              [ "$cfg" = lab ] || die "the state bucket is never destroyed from here"
+              plan -destroy "$@"
+              apply_saved ;;
+            drift)
+              # drift: the world no longer matches the state
+              tofu init -input=false >/dev/null
+              tofu plan -input=false -refresh-only -detailed-exitcode "$@" ;;
+            creds)
+              [ "$cfg" = state ] || die "creds: only the state config has them"
+              mkdir -p "$HOME/.config/directo-infra"
+              umask 077
+              tofu output -json state_s3 \
+                | jq -r '"AWS_ACCESS_KEY_ID=\(.access_key_id)\nAWS_SECRET_ACCESS_KEY=\(.secret_access_key)"' \
+                > "$HOME/.config/directo-infra/state-s3.env"
+              echo "wrote ~/.config/directo-infra/state-s3.env" ;;
+            *)
+              tofu init -input=false >/dev/null
+              tofu "$cmd" "$@" ;;
+          esac
+        '';
+      };
+
+      tfHosts = ipkgs.writeShellApplication {
+        name = "tf-hosts";
+        runtimeInputs = [ tfApp ipkgs.jq ipkgs.git ];
+        text = ''
+          ${die}
+          ${repoRoot}
+          tf lab output -json | jq '{ hosts: .hosts.value, dns: .dns.value }' > "$root/infra/hosts.json"
+          git -C "$root" diff --stat -- infra/hosts.json
+          echo "review and commit infra/hosts.json: the flake reads the lab's address from it"
+        '';
+      };
+
+      labSecrets = ipkgs.writeShellApplication {
+        name = "lab-secrets";
+        runtimeInputs = [ tfApp ipkgs.jq ipkgs.age ipkgs.git ];
+        text = ''
+          ${die}
+          ${repoRoot}
+          umask 077
+          tf lab output -json restic \
+            | jq -r '"AWS_ACCESS_KEY_ID=\(.access_key_id)\nAWS_SECRET_ACCESS_KEY=\(.secret_access_key)"' \
+            | age -r ${lib.escapeShellArg keys.admin} -r ${lib.escapeShellArg keys.lab} \
+                -o "$root/secrets/lab/restic-env.age"
+          echo "wrote secrets/lab/restic-env.age (to admin and the lab); commit it, then deploy"
+        '';
+      };
+
+      labAddr = ''
+        ip=$(jq -r '.hosts.lab.ipv4 // empty' "$root/infra/hosts.json")
+        [ -n "$ip" ] || die "infra/hosts.json has no lab address: nix run .#tf-hosts"
+      '';
+
+      labInstall = ipkgs.writeShellApplication {
+        name = "lab-install";
+        runtimeInputs = [ ipkgs.nixos-anywhere ipkgs.age ipkgs.jq ipkgs.git ipkgs.openssh ];
+        text = ''
+          ${die}
+          ${repoRoot}
+          ${person "lab-install"}
+          ${labAddr}
+          ${ageKey}
+          echo "nixos-anywhere ERASES the disk of $ip (the lab) and installs .#lab"
+          ${confirm "install lab"}
+          files=$(mktemp -d)
+          trap 'rm -rf "$files"' EXIT
+          umask 077
+          mkdir -p "$files/etc/ssh"
+          age -d -i "$age_key" -o "$files/etc/ssh/ssh_host_ed25519_key" "$root/secrets/lab/host-key.age"
+          echo ${lib.escapeShellArg keys.lab} > "$files/etc/ssh/ssh_host_ed25519_key.pub"
+          nixos-anywhere --flake "$root#lab" --target-host "debian@$ip" -i "$age_key" \
+            --extra-files "$files" --build-on local
+        '';
+      };
+
+      labDeploy = ipkgs.writeShellApplication {
+        name = "lab-deploy";
+        runtimeInputs = [ inputs.deploy-rs.packages.${system}.default ipkgs.jq ipkgs.git ];
+        text = ''
+          ${die}
+          ${repoRoot}
+          ${person "lab-deploy"}
+          ${labAddr}
+          ${ageKey}
+          deploy --ssh-opts "-i $age_key" "$root#lab" "$@"
+        '';
+      };
+
+      labDrill = ipkgs.writeShellApplication {
+        name = "lab-drill";
+        runtimeInputs = [ ipkgs.openssh ipkgs.jq ipkgs.git ];
+        text = ''
+          ${die}
+          ${repoRoot}
+          ${labAddr}
+          ${ageKey}
+          # a fresh dump and snapshot, then the restore: the newest snapshot
+          # must hold what the database holds
+          ssh -i "$age_key" "root@$ip" '
+            systemctl start postgresqlBackup-directo.service &&
+            systemctl start restic-backups-lab.service &&
+            directo-restore-drill'
+        '';
+      };
+
+      # Signs and uploads what CI and the lab would otherwise build: the
+      # BendTT kernel and its Lean, OpenTofu with its providers, and the
+      # lab's whole system (the ghcjs frontend in it).
+      cachePush = ipkgs.writeShellApplication {
+        name = "cache-push";
+        runtimeInputs = [ tfApp ipkgs.age ipkgs.jq ipkgs.git ];
+        text = ''
+          ${die}
+          ${repoRoot}
+          ${person "cache-push"}
+          ${ageKey}
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          umask 077
+          age -d -i "$age_key" -o "$work/signing-key" "$root/secrets/infra/cache-signing-key.age"
+          creds=$(tf lab output -json cache)
+          AWS_ACCESS_KEY_ID=$(jq -r .cache_writer.access_key_id <<<"$creds")
+          AWS_SECRET_ACCESS_KEY=$(jq -r .cache_writer.secret_access_key <<<"$creds")
+          export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+          unset creds
+          paths=$(nix build --no-link --print-out-paths \
+            "$root#bendtt" "$root#lean4" "$root#tofu" \
+            "$root#nixosConfigurations.lab.config.system.build.toplevel")
+          # shellcheck disable=SC2086
+          nix copy --to "${cacheUrl}&secret-key=$work/signing-key" $paths
+          echo "pushed: $paths"
+          echo "substituter: ${cacheUrl}  trusted key: ${keys.cache}"
+        '';
+      };
+
+      specApp = ipkgs.writeShellApplication {
+        name = "spec";
+        runtimeInputs = [ bend ipkgs.git ];
+        text = ''
+          ${die}
+          ${repoRoot}
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          cp -r "$root/spec/." "$work/"
+          cp ${ipkgs.writeText "Facts.bend" flakeFacts} "$work/Facts.bend"
+          cd "$work"
+          echo "== the laws (spec/PROOF.bend)"
+          bend PROOF.bend --verdict
+          echo "== the flake's facts (spec/Check.bend)"
+          bend Check.bend --verdict
+        '';
+      };
+
+      app = drv: { type = "app"; program = lib.getExe drv; };
+      cacheUrl = "s3://${topology.ovh.buckets.cache}?endpoint=s3.${topology.ovh.s3Region}.io.cloud.ovh.net&region=${topology.ovh.s3Region}&compression=zstd";
+    in
+    {
+      packages = {
+        inherit bend bendtt lean4 tofu;
+        facts = ipkgs.writeText "Facts.bend" flakeFacts;
+        tf-state-config = tf.state;
+        tf-lab-config = tf.lab;
+        # every app at once (`nix build .#infra-tools` shellchecks them all)
+        infra-tools = ipkgs.symlinkJoin {
+          name = "directo-infra-tools";
+          paths = [ tfApp tfHosts labSecrets labInstall labDeploy labDrill specApp planCheck cachePush ];
+        };
+      };
+
+      apps = {
+        tf = app tfApp;
+        tf-hosts = app tfHosts;
+        lab-secrets = app labSecrets;
+        lab-install = app labInstall;
+        lab-deploy = app labDeploy;
+        lab-drill = app labDrill;
+        spec = app specApp;
+        plan-check = app planCheck;
+        cache-push = app cachePush;
+      };
+
+      checks = {
+        # the laws hold (bend's checker, then the BendTT kernel)
+        spec = inSpec "spec" (holds "PROOF.bend");
+        # ...and the check can fail: a law false on purpose is refused
+        spec-must-fail = inSpec "spec-must-fail" (fails "FALSE.bend");
+
+        # the flake's facts pass every rule
+        facts = inSpec "facts" ''
+          cp ${ipkgs.writeText "Facts.bend" flakeFacts} Facts.bend
+          ${holds "Check.bend"}
+        '';
+        # ...and the rules catch what they are for
+        facts-must-fail = inSpec "facts-must-fail" ''
+          cp ${ipkgs.writeText "Facts.bend" badFacts} Facts.bend
+          ${fails "Check.bend"}
+        '';
+        # ...naming each failure
+        facts-bad-named = inSpec "facts-bad-named" ''
+          cp ${ipkgs.writeText "Facts.bend" badFacts} Facts.bend
+          ${holds "BadNamed.bend"}
+        '';
+
+        # a plan that replaces the kept state bucket is refused; one that
+        # replaces a lab instance is not
+        plan-check-must-fail = ipkgs.runCommand "directo-plan-check-must-fail" { nativeBuildInputs = [ planCheck ]; } ''
+          export HOME=$TMPDIR
+          if plan-check ${planDeleting "ovh_cloud_project_storage.state"} ${tf.state} > log 2>&1; then
+            cat log; echo "plan-check passed a plan that deletes the kept state bucket" >&2; exit 1
+          fi
+          cat log; grep -q 'SOME PROOFS FAIL' log; cp log $out
+        '';
+        plan-check = ipkgs.runCommand "directo-plan-check" { nativeBuildInputs = [ planCheck ]; } ''
+          export HOME=$TMPDIR
+          plan-check ${planDeleting "ovh_cloud_project_instance.lab"} ${tf.lab} > log 2>&1 || { cat log; exit 1; }
+          cat log; grep -q 'ALL PROOFS CHECK' log; cp log $out
+        '';
+
+        # the OpenTofu configs are valid against the providers' schemas
+        # (offline: the providers come from the store)
+        tf-validate = ipkgs.runCommand "directo-tf-validate" { nativeBuildInputs = [ tofu ]; } ''
+          export HOME=$TMPDIR
+          for c in state:${tf.state} lab:${tf.lab}; do
+            mkdir -p ''${c%%:*}; cd ''${c%%:*}
+            cp ''${c#*:} config.tf.json
+            tofu init -backend=false -input=false -no-color > init.log 2>&1 || { cat init.log; exit 1; }
+            tofu validate -no-color
+            cd ..
+          done
+          touch $out
+        '';
+
+        # every nixosConfiguration evaluates (CI evaluated only some, once, in
+        # oasis-infra, and master broke unseen); building them is CI's job
+        nixos-eval = ipkgs.writeText "directo-nixos-eval"
+          (lib.concatStringsSep "\n" (lib.mapAttrsToList
+            (n: c: "${n} ${builtins.unsafeDiscardStringContext c.config.system.build.toplevel.drvPath}")
+            self.nixosConfigurations));
+      };
+    };
+}
