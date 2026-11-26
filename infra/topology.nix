@@ -8,8 +8,8 @@
 # No address is typed here.  The provider assigns it, `nix run .#tf-hosts`
 # writes it to infra/hosts.json, and that file is committed and reviewed.
 {
-  # the Cloudflare zone the lab's name lives in (directo's production name,
-  # directo.hhefesto.dev, is in it too, and is not OpenTofu's)
+  # the Cloudflare zone the lab's name lives in; directo's production names
+  # are in it too, imported into infra/tf/xty.nix and kept there
   zone = "hhefesto.dev";
 
   # OVH Public Cloud: the region and the API endpoint
@@ -27,15 +27,19 @@
   };
 
   hosts = {
-    # production: xty, by hand, through ~/src/enc.  Declared so the scope
-    # check can prove no tool here touches it.
+    # production: xty, configured and deployed by hand, through ~/src/enc.
+    # Declared so the scope check can prove no tool here deploys, builds or
+    # makes it.  OpenTofu only reads the server (infra/tf/xty.nix: a data
+    # source) and keeps its two Cloudflare records.
     xty = {
       env = "prod";
       production = true;
       tofu = false;
       deploy = false;
       ci = false;
-      dns = [ "directo.hhefesto.dev" ];
+      hcloud.server = "xty";
+      cloudflare.zoneId = "b641959f82dda3c6bcd4e17d9a5f39c1"; # hhefesto.dev
+      dns = [ "directo.hhefesto.dev" "directo-devops.hhefesto.dev" ];
     };
 
     # development: olimpo runs directo.local, also through enc

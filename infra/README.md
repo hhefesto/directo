@@ -8,6 +8,7 @@ One OVH lab, declared, checked and proven before anything is rented:
 | `hosts.json` | infra/ | the addresses the provider assigned (`nix run .#tf-hosts` writes it from `tofu output`; review and commit it) |
 | `tf/state.nix` | infra/ | terranix: the bucket OpenTofu's state lives in; its own state is local, encrypted, committed |
 | `tf/lab.nix` | infra/ | terranix: the lab instance, its DNS name, its restic bucket (versioned, object-locked), the binary cache bucket, and narrow S3 users |
+| `tf/xty.nix` | infra/ | terranix: production. xty's server only as a data source (read, never managed), and directo's two Cloudflare records, imported and kept |
 | `hosts/lab.nix` | infra/ | NixOS: directo as production runs it (HTTPS, agenix, postgres), BIOS-or-UEFI disk, nightly dump + restic, the restore drill |
 | `facts.nix` | infra/ | turns the flake into `Facts.bend` (trusted code) |
 | `spec/` | repo root | the meaning of each piece, its laws, and their proofs, in Bend 2 (see below) |
@@ -27,6 +28,44 @@ State is in an OVH bucket with versioning, locked by a lock object beside it
 `secrets/infra/tofu-passphrase.age`: `enforced = true`, so an unencrypted
 state or plan is refused. The bootstrap config's local state is committed
 encrypted.
+
+## xty, directo's production box, in OpenTofu
+
+The owner, 2026-11-26: "Don't work on OVH now. Use xty for directo." So
+`tf/xty.nix` brings what production has into OpenTofu, as far as it can go
+without being able to break it:
+
+- **The server is a data source.** OpenTofu reads xty from Hetzner Cloud
+  (its address, type, place and protections) and cannot create, change,
+  rebuild or delete it; topology.nix keeps xty `tofu = false`, and the scope
+  rule still proves no production host is an OpenTofu instance. NixOS on it
+  stays ~/src/enc's, deployed by hand.
+- **directo's records are resources, imported as they are**:
+  directo.hhefesto.dev and directo-devops.hhefesto.dev, each kept
+  (`prevent_destroy`, and plan-check refuses a plan that deletes one; the
+  check `plan-check-xty-must-fail` proves it would). Each record's address
+  is the server's, so if xty ever moved, the plan would show the records
+  following it. No other record in the zone is OpenTofu's.
+- **The tokens**: `~/xty-api-token` (Hetzner Cloud, xty's own project) and
+  `~/cloudflare-api-token`, both mode 600; `nix run .#tf` exports them and
+  never prints them.
+
+In order:
+
+```
+nix run .#tf -- xty plan       # read only; plan-check checks it
+nix run .#tf-hosts -- xty      # xty's address and records into hosts.json
+nix run .#tf -- xty apply      # a person: writes the import into the state
+                               # (encrypted, committed); changes no record
+nix run .#tf -- xty plan       # then: "No changes"
+nix run .#tf -- xty drift      # any time: exit 2 when the world moved
+```
+
+Run on 2026-11-26: `Plan: 2 to import, 0 to add, 0 to change, 0 to
+destroy`, so the declared records match Cloudflare's exactly; plan-check
+passed it (deletes nothing). The server read: cx33 in hel1, address
+62.238.6.4, **delete and rebuild protection off, Hetzner backups off**.
+The import has not been applied.
 
 ## The spec (Bend 2, Conal Elliott's denotational design)
 

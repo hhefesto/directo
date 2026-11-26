@@ -40,7 +40,7 @@ Thumbs.db
 .envrc
 
 # OpenTofu working files (infra/tf/<config>/): the providers come from the
-# flake, plans are per run.  infra/tf/state/terraform.tfstate is committed:
+# flake, plans are per run.  infra/tf/{state,xty}/terraform.tfstate are committed:
 # OpenTofu encrypts it (infra/README.md).
 infra/tf/*/.terraform/
 infra/tf/*/.terraform.lock.hcl

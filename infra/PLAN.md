@@ -52,3 +52,22 @@ infra/README.md, "The lab, in order". Before step 1 the owner provides:
   xty (enc 33899a1), repo hhefesto/directo-devops-site (private, faf0a3f).
 - Open: the copy to delfos (delfos was off); no pruning (deleting old
   snapshots waits for the owner).
+
+## Update, 2026-11-26, later: the lab's steps on xty
+
+What the OVH lab was to show, done on xty where it can be (`infra/tf/xty.nix`,
+infra/README.md "xty, directo's production box, in OpenTofu"):
+
+| lab step | on xty | status |
+|---|---|---|
+| OpenTofu plan, checked | the server read as a data source; directo's two Cloudflare records imported, kept | **run**: `2 to import, 0 to add, 0 to change, 0 to destroy`; plan-check passed |
+| addresses from the provider | `tf-hosts xty` wrote xty's address and records into hosts.json; the facts check (`--verdict`) passes on them | **done** |
+| apply | writes the import into the encrypted, committed state; changes no record | waits for the owner's OK |
+| drift | `tf xty drift` after the apply; the demo edits a record's comment in Cloudflare, sees the plan catch it, and puts it back | waits for the apply and an OK (a DNS edit) |
+| install, destroy | not on production | dropped |
+| backups, restore drill | enc `directo-backup` | **done** (above); the timer waits for `ns` |
+| binary cache | no OVH bucket | open: where (see the report of 2026-11-26) |
+
+Found by the plan: xty has **delete and rebuild protection off**, and
+Hetzner's own backups off. Turning delete protection on is a change to
+production, so it waits for the owner.

@@ -4,7 +4,7 @@
 #   checks  (anyone, CI)  the spec's proofs, the flake's facts, the OpenTofu
 #                         configs, the lab's system; each gate has a test
 #                         that must fail
-#   apps    (a person)    nix run .#tf -- <state|lab> <plan|apply|...>,
+#   apps    (a person)    nix run .#tf -- <state|lab|xty> <plan|apply|...>,
 #                         .#tf-hosts, .#lab-secrets, .#lab-install,
 #                         .#lab-deploy, .#lab-drill
 #
@@ -25,7 +25,7 @@ let
     modules = [ ./tf/${name}.nix ];
     extraArgs = { inherit topology keys; };
   };
-  tf = { state = tfConfig "state"; lab = tfConfig "lab"; };
+  tf = { state = tfConfig "state"; lab = tfConfig "lab"; xty = tfConfig "xty"; };
 
   nixosFor = name: inputs.nixpkgs-infra.lib.nixosSystem {
     specialArgs = { inherit inputs self topology keys; hostName = name; };
@@ -94,7 +94,7 @@ in
         exec ${bendPkg}/bin/bend "$@"
       '';
 
-      tofu = ipkgs.opentofu.withPlugins (p: [ p.ovh_ovh p.cloudflare_cloudflare ]);
+      tofu = ipkgs.opentofu.withPlugins (p: [ p.ovh_ovh p.cloudflare_cloudflare p.hetznercloud_hcloud ]);
 
       spec = builtins.path { path = ../spec; name = "directo-spec"; };
 
@@ -188,35 +188,47 @@ in
         text = ''
           ${die}
           ${repoRoot}
-          [ $# -ge 2 ] || die "usage: tf <state|lab> <plan|apply|destroy|drift|creds|output|show|state|import|validate> [args]"
+          [ $# -ge 2 ] || die "usage: tf <state|lab|xty> <plan|apply|destroy|drift|creds|output|show|state|import|validate> [args]"
           cfg=$1 cmd=$2
           shift 2
           case $cfg in
             state) conf=${tf.state} ;;
             lab) conf=${tf.lab} ;;
-            *) die "no OpenTofu config named $cfg (state or lab)" ;;
+            xty) conf=${tf.xty} ;;
+            *) die "no OpenTofu config named $cfg (state, lab or xty)" ;;
           esac
           work=$root/infra/tf/$cfg
           mkdir -p "$work"
           cd "$work"
           ln -sf "$conf" config.tf.json
 
-          # credentials, never printed
-          ${private "ovh_env" "\${DIRECTO_OVH_ENV:-$HOME/ovh-directo-olimpo.env}"}
-          set -a
-          # shellcheck disable=SC1090
-          . "$ovh_env"
-          set +a
-          [ -n "''${TF_VAR_ovh_project:-}" ] || die "$ovh_env sets no TF_VAR_ovh_project"
-          if [ "$cfg" = lab ]; then
+          # credentials, never printed: OVH for the lab and its state bucket,
+          # Cloudflare for the records, Hetzner Cloud (read: xty is a data
+          # source) for xty
+          if [ "$cfg" != xty ]; then
+            ${private "ovh_env" "\${DIRECTO_OVH_ENV:-$HOME/ovh-directo-olimpo.env}"}
+            set -a
+            # shellcheck disable=SC1090
+            . "$ovh_env"
+            set +a
+            [ -n "''${TF_VAR_ovh_project:-}" ] || die "$ovh_env sets no TF_VAR_ovh_project"
+          fi
+          if [ "$cfg" != state ]; then
             ${private "cf" "\${DIRECTO_CF_TOKEN_FILE:-$HOME/cloudflare-api-token}"}
-            CLOUDFLARE_API_TOKEN=$(cat "$cf")
+            CLOUDFLARE_API_TOKEN=$(tr -d '\n' < "$cf")
             export CLOUDFLARE_API_TOKEN
+          fi
+          if [ "$cfg" = lab ]; then
             ${private "s3_env" "$HOME/.config/directo-infra/state-s3.env"}
             set -a
             # shellcheck disable=SC1090
             . "$s3_env"
             set +a
+          fi
+          if [ "$cfg" = xty ]; then
+            ${private "hc" "\${DIRECTO_HCLOUD_TOKEN_FILE:-$HOME/xty-api-token}"}
+            HCLOUD_TOKEN=$(tr -d '\n' < "$hc")
+            export HCLOUD_TOKEN
           fi
           ${ageKey}
           pass=$(age -d -i "$age_key" "$root/secrets/infra/tofu-passphrase.age") || die "cannot decrypt the state passphrase with $age_key"
@@ -294,9 +306,27 @@ in
         text = ''
           ${die}
           ${repoRoot}
-          tf lab output -json | jq '{ hosts: .hosts.value, dns: .dns.value }' > "$root/infra/hosts.json"
+          cfg=''${1:-lab}
+          case $cfg in lab|xty) ;; *) die "usage: tf-hosts [lab|xty]" ;; esac
+          # the config's outputs: from its state once applied, else from its
+          # saved plan, which plan-check passed (plan.ok holds its hash)
+          out=$(tf "$cfg" output -json)
+          if [ "$(jq 'has("hosts")' <<<"$out")" != true ]; then
+            w=$root/infra/tf/$cfg
+            { [ -f "$w/plan.ok" ] && (cd "$w" && sha256sum -c --quiet plan.ok); } \
+              || die "$cfg has no state and no checked plan: nix run .#tf -- $cfg plan"
+            out=$(jq '.planned_values.outputs' "$w/plan.json")
+          fi
+          # this config's hosts and records replace their old entries; the
+          # other config's stay
+          jq --argjson new "$out" '
+            ($new.hosts.value) as $h
+            | { hosts: (.hosts + $h),
+                dns: ([.dns[] | select(.host as $n | $h | has($n) | not)] + $new.dns.value) }' \
+            "$root/infra/hosts.json" > "$root/infra/hosts.json.new"
+          mv "$root/infra/hosts.json.new" "$root/infra/hosts.json"
           git -C "$root" diff --stat -- infra/hosts.json
-          echo "review and commit infra/hosts.json: the flake reads the lab's address from it"
+          echo "review and commit infra/hosts.json: the flake reads the hosts' addresses from it"
         '';
       };
 
@@ -429,6 +459,7 @@ in
         facts = ipkgs.writeText "Facts.bend" flakeFacts;
         tf-state-config = tf.state;
         tf-lab-config = tf.lab;
+        tf-xty-config = tf.xty;
         # every app at once (`nix build .#infra-tools` shellchecks them all)
         infra-tools = ipkgs.symlinkJoin {
           name = "directo-infra-tools";
@@ -484,12 +515,21 @@ in
           plan-check ${planDeleting "ovh_cloud_project_instance.lab"} ${tf.lab} > log 2>&1 || { cat log; exit 1; }
           cat log; grep -q 'ALL PROOFS CHECK' log; cp log $out
         '';
+        # a plan that deletes (or replaces) one of directo's production
+        # records is refused
+        plan-check-xty-must-fail = ipkgs.runCommand "directo-plan-check-xty-must-fail" { nativeBuildInputs = [ planCheck ]; } ''
+          export HOME=$TMPDIR
+          if plan-check ${planDeleting "cloudflare_dns_record.directo_hhefesto_dev"} ${tf.xty} > log 2>&1; then
+            cat log; echo "plan-check passed a plan that deletes directo.hhefesto.dev" >&2; exit 1
+          fi
+          cat log; grep -q 'SOME PROOFS FAIL' log; cp log $out
+        '';
 
         # the OpenTofu configs are valid against the providers' schemas
         # (offline: the providers come from the store)
         tf-validate = ipkgs.runCommand "directo-tf-validate" { nativeBuildInputs = [ tofu ]; } ''
           export HOME=$TMPDIR
-          for c in state:${tf.state} lab:${tf.lab}; do
+          for c in state:${tf.state} lab:${tf.lab} xty:${tf.xty}; do
             mkdir -p ''${c%%:*}; cd ''${c%%:*}
             cp ''${c#*:} config.tf.json
             tofu init -backend=false -input=false -no-color > init.log 2>&1 || { cat init.log; exit 1; }
