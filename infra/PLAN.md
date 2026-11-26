@@ -34,3 +34,21 @@ infra/README.md, "The lab, in order". Before step 1 the owner provides:
   `apply` have not run.
 - Whether OVH's instance boots BIOS or UEFI (the disk boots either way).
 - The restore drill, the drift test and the cache: written, not run.
+
+## Update, 2026-11-26 (the owner's answers)
+
+- "Don't work on OVH now. Use xty for directo." Phase 2 (the OVH lab) is
+  paused: nothing rented, nothing applied; the branch stays as it is.
+- Backups, the owner's choice: "olimpo pulls a nightly dump from xty over ssh
+  into a local restic repo, with a copy on delfos". Done in enc (cfd6ef1,
+  pushed): `directo-backup.bend` (12 laws, `--verdict` passes) and its
+  timer on olimpo at 02:15, which starts with olimpo's next switch. Run by
+  hand: snapshot 176eca4c, drill pass on 9 tables.
+- The drill, the owner's choice: "directly against the live
+  directo.hhefesto.dev". It restores into `directo_drill` on xty's live
+  PostgreSQL, compares every table (rows and md5) with `directo`, and drops
+  `directo_drill`; it never writes `directo` itself.
+- The deck: "you can publish". https://directo-devops.hhefesto.dev, served by
+  xty (enc 33899a1), repo hhefesto/directo-devops-site (private, faf0a3f).
+- Open: the copy to delfos (delfos was off); no pruning (deleting old
+  snapshots waits for the owner).
