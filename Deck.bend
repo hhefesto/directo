@@ -11,6 +11,9 @@ import ./Nav.bend as N
 def br(+s: String) -> String:
   "directo, branch plan-terranix at b60ae73 (local, not pushed), " ++ s
 
+def bk(+s: String) -> String:
+  "enc (hhefesto's NixOS machines), commit cfd6ef1, " ++ s
+
 def oasis(+s: String) -> String:
   "oasis-infra HANDOFF.md (2026-09-10), " ++ s
 
@@ -21,7 +24,8 @@ def s.title() -> D.Slide:
   D.Slide{"directo · devops · 2026-11-26", "A real store's infrastructure, declared in Nix and proven in Bend", [
     D.P{"directo is a parts store (Reflex-DOM on GHC's JavaScript back end, a Servant backend, Postgres) that runs in production on NixOS. This deck is its infrastructure work: an OVH lab declared with terranix and OpenTofu, installed by nixos-anywhere, deployed by deploy-rs, with secrets in agenix, and a spec in Bend whose laws are proven and rechecked by a kernel with a Lean proof."},
     D.Claim{D.KDone{}, "Declared, built and checked: the OpenTofu configs, the lab's NixOS system, the spec and its proofs, every gate and its must-fail test.", br("infra/ and spec/")},
-    D.Claim{D.KOpen{}, "Not run yet: the lab itself. Nothing is rented; the apply, the install, the restore drill and the drift test wait for the owner's OK.", br("infra/README.md, \"The lab, in order\"")},
+    D.Claim{D.KOpen{}, "Not run yet: the OVH lab itself, paused by the owner on 2026-11-26. Nothing is rented; the apply, the install, the lab's drill and the drift test wait for the owner's OK.", br("infra/README.md, \"The lab, in order\"")},
+    D.Claim{D.KMeasured{}, "Run: directo's production backups on xty, a nightly dump pulled to olimpo and restored into a drill database every time (slide 12).", bk("directo-backup.bend")},
     D.Note{"Each claim is marked: done (built, in a branch), proved (Bend's checker and the BendTT kernel accept it), tested (a check that runs), measured, claimed (a document says so), open, lead (proposed), decided. Keys: → or space for the next slide, ← back, Home and End, a for the whole deck on one page."}]}
 
 def s.shape() -> D.Slide:
@@ -124,6 +128,17 @@ def s.backups() -> D.Slide:
     D.Claim{D.KDone{}, "Written and built into the lab's system.", br("infra/tf/lab.nix, infra/hosts/lab.nix")},
     D.Claim{D.KOpen{}, "The drill has not run: it needs the lab.", br("infra/README.md")}]}
 
+def s.xty() -> D.Slide:
+  D.Slide{"Backups that ran", "directo in production on xty: a nightly dump pulled out, and restored every time", [
+    D.Pre{"olimpo ── ssh, pg_dump ──► xty's PostgreSQL 16 (directo, live)\n   │                          ▲\n   ▼                          │ restore, count, md5, drop\nrestic repo (olimpo) ─────────┘  into directo_drill, next to directo\n   │\n   └── restic copy ──► delfos (when it is up)"},
+    D.Ul{[
+      "The drill restores the newest snapshot into its own database on the live server, reads every table of both (row count and an md5 of all rows), and drops its copy. Verdicts: pass, differ (written since the dump), fail.",
+      "It never writes the live database: restoring over it would erase what was written since the dump. Twelve laws pin that and the verdict.",
+      "Nothing is pruned; forgetting old snapshots deletes backups, which waits for the owner."]},
+    D.Claim{D.KMeasured{}, "Run by hand on 2026-11-26: snapshot 176eca4c (32.4 KiB of SQL), drill pass on all 9 tables, about 23 s end to end; with a wrong password the drill fails and exits 1.", bk("directo-backup.bend; the run's log")},
+    D.Claim{D.KProved{}, "The twelve laws: the drill's database is never the live one, the dump only reads it, and the verdict fails on a missing, extra or renamed table or on nothing restored.", bk("directo-backup.bend, --verdict")},
+    D.Claim{D.KOpen{}, "The 02:15 timer is built into olimpo's system, not switched in yet; the copy to delfos has not run (delfos was off).", bk("olimpo.nix")}]}
+
 def s.cache() -> D.Slide:
   D.Slide{"A binary cache", "So CI and the lab stop rebuilding Lean and the ghcjs frontend", [
     D.Ul{[
@@ -148,15 +163,16 @@ def s.fit() -> D.Slide:
       ["Terraform", "terranix + OpenTofu: state, locking, encryption, prevent_destroy, ignore_changes, drift (`tf lab drift`), import"],
       ["Nix builders and binary caches", "a signed S3 cache with a writer/reader split; closures built once"],
       ["AWS", "the S3 API (OVH's), IAM-style bucket policies, least privilege per user"],
-      ["reliability", "a restore drill, object-locked backups, no auto-rollback, a gate per incident"],
+      ["reliability", "a restore drill that runs on production (xty), object-locked backups for the lab, no auto-rollback, a gate per incident"],
       ["security", "agenix, encrypted state, credentials outside the repo and the store, CI with no keys"],
       ["Cloudflare, bare metal (nice to have)", "DNS in OpenTofu; OVH as the next host for xpsoasis's builder"]],
       job()},
     D.Claim{D.KClaimed{}, "Flox builds an AI release-engineering agent; this work also puts limits on an AI agent in code (CI without keys, person-only applies), after an agent overstepped them in practice.", "flox.dev; the owner's notes, 2026-11"}]}
 
 def s.next() -> D.Slide:
-  D.Slide{"Next", "The lab, then xpsoasis", [
-    D.Claim{D.KLead{}, "Run the lab: bootstrap, apply, install, deploy, drill, drift, cache, destroy. A d2-4 in Beauharnois is about US$0.024 an hour; two days cost under US$3 with storage.", "OVHcloud price list (prices from 2026-10-01); sparecores.com, d2-4"},
+  D.Slide{"Next", "xty first; the lab when the owner resumes it, then xpsoasis", [
+    D.Claim{D.KLead{}, "On xty: switch the backup timer in, see the first copy reach delfos, and keep the drill's verdicts.", bk("olimpo.nix")},
+    D.Claim{D.KLead{}, "When the owner resumes it, run the lab: bootstrap, apply, install, deploy, drill, drift, cache, destroy. A d2-4 in Beauharnois is about US$0.024 an hour; two days cost under US$3 with storage.", "OVHcloud price list (prices from 2026-10-01); sparecores.com, d2-4"},
     D.Claim{D.KLead{}, "Bring it to xpsoasis's oasis-infra, with the owner's approval: CI evaluating every host, the spec in CI, a scope check, dev and builder under OpenTofu by import, a binary cache, staging on OVH. Production is never touched.", "the owner's rule of 2026-11-26"},
     D.Claim{D.KLead{}, "A second deck, xpsoasis-devops.hhefesto.dev, for that work.", "the owner's request of 2026-11-26"}]}
 
@@ -165,7 +181,8 @@ def s.limits() -> D.Slide:
     D.Ul{[
       "The proofs cover the model and the facts handed to it. The Nix that extracts the facts (infra/facts.nix), OpenTofu, the providers and NixOS are trusted, not verified.",
       "Bend's parser and its translation into the kernel are not proven (the guide says so).",
-      "The lab has not run: every claim about it is done or open, none measured."]},
+      "The lab has not run: every claim about it is done or open, none measured.",
+      "The backup's laws cover its commands and its verdict; ssh, restic, PostgreSQL and the md5 are trusted."]},
     D.Claim{D.KClaimed{}, "\"--verdict checks the translated terms; the parser and translation into the kernel are not proven.\"", "Bend 2.0.39 README"}]}
 
 def s.colophon() -> D.Slide:
@@ -175,7 +192,7 @@ def s.colophon() -> D.Slide:
 
 def deck() -> List<&2, D.Slide>:
   [s.title(), s.shape(), s.where(), s.state(), s.meaning(), s.proved(), s.facts(), s.plans(), s.gates(),
-   s.person(), s.backups(), s.cache(), s.lessons(), s.fit(), s.next(), s.limits(), s.colophon()]
+   s.person(), s.backups(), s.xty(), s.cache(), s.lessons(), s.fit(), s.next(), s.limits(), s.colophon()]
 
 # How many slides, less one: the position a deck starts at is N.start of it.
 def last() -> Nat:
