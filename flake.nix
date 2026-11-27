@@ -427,6 +427,104 @@
               '';
             };
 
+            # The first deploy in production mode, as xty runs directo: the
+            # Haskell backend from an EnvironmentFile whose DATABASE_URL has a
+            # password (a postgres:// URL to localhost, as on xty), password
+            # auth (md5), DynamicUser, the hardening and the admin hash as a
+            # credential; nginx's reload off, as on xty today. Two switches:
+            # `reload` turns nginx's reload on (what it costs is printed, not
+            # required: nginx restarts once), then `two` is the Bend deploy,
+            # every answer 200 and nginx not restarted. The password has the
+            # characters a URL must encode and a passfile must escape. No ACME
+            # in a VM: the vhost serves plain HTTP (xty's TLS is not under
+            # test).
+            rehearsal-prod = let
+              pw = "p@ss:w/rd%x\\y";
+              pwUrl = "p%40ss%3Aw%2Frd%25x%5Cy";
+              # the development admin password "directo" (Auth.bend, Auth.hs)
+              adminHash = "$2y$12$8Fw/.JkkuhQNEN7xrWb2nuPfI2cher80HNMRmfpiYNasbFQppl1aK";
+            in pkgs.testers.runNixOSTest {
+              name = "directo-rehearsal-prod";
+              nodes.machine = { lib, ... }: {
+                imports = [ self.nixosModules.default inputs.agenix.nixosModules.default ];
+                services.directo.profile = {
+                  enable = true;
+                  mode = "production";
+                  serverName = "directo.test";
+                  ports = { nginx = 80; backend = 3002; };
+                  packages.backend = backendBundleHaskell;
+                  acmeEmail = "test@directo.test";
+                  secrets = {
+                    dbPasswordFile        = "/etc/directo-test/db-password";
+                    backendEnvFile        = "/etc/directo-test/backend-env";
+                    adminPasswordHashFile = "/etc/directo-test/admin-hash";
+                  };
+                };
+                environment.etc."directo-test/db-password" = { text = pw; mode = "0400"; user = "postgres"; group = "postgres"; };
+                environment.etc."directo-test/backend-env" = { text = "DATABASE_URL=postgres://directo:${pwUrl}@localhost:5432/directo\n"; mode = "0400"; };
+                environment.etc."directo-test/admin-hash" = { text = adminHash; mode = "0400"; };
+                services.nginx.virtualHosts."directo.test" = {
+                  enableACME = lib.mkForce false;
+                  forceSSL   = lib.mkForce false;
+                  listen     = lib.mkForce [ { addr = "0.0.0.0"; port = 80; } ];
+                };
+                networking.hosts."127.0.0.1" = [ "directo.test" ];
+                environment.systemPackages = [ load pkgs.curl ];
+                virtualisation.memorySize = 2048;
+                virtualisation.cores = 2;
+                specialisation.reload.configuration = {
+                  services.nginx.enableReload = true;
+                };
+                specialisation.two.configuration = {
+                  services.nginx.enableReload = true;
+                  services.directo.profile = {
+                    ports.backendB = 3012;
+                    packages.backend = lib.mkForce backendBundle;
+                  };
+                };
+              };
+              testScript = ''
+                login = "curl -sf -o /dev/null -X POST -H 'Content-Type: application/json' -d '{\"lrPassword\":\"directo\"}' http://127.0.0.1:%d/api/admin/login"
+                nginx_pid = lambda: machine.succeed("systemctl show -p MainPID --value nginx").strip()
+                def under_load(name, spec):
+                    lf = "/tmp/load-%s.log" % name
+                    machine.succeed("systemd-run --unit=load-%s -p StandardOutput=file:%s directo-load http://127.0.0.1/api/products 50 100000" % (name, lf))
+                    machine.wait_until_succeeds("[ $(wc -l < %s) -ge 20 ]" % lf, timeout=300)
+                    before = nginx_pid()
+                    machine.succeed("/run/booted-system/specialisation/%s/bin/switch-to-configuration test" % spec)
+                    n = int(machine.succeed("wc -l < %s" % lf))
+                    machine.wait_until_succeeds("[ $(wc -l < %s) -ge %d ]" % (lf, n + 20), timeout=300)
+                    machine.succeed("systemctl stop load-%s" % name)
+                    after = nginx_pid()
+                    print(machine.succeed("echo %s: $(wc -l < %s) requests, $(grep -vcx 200 %s || true) not 200, nginx %s; sort %s | uniq -c" % (name, lf, lf, "restarted" if before != after else "not restarted", lf)))
+                    return lf, before != after
+
+                machine.wait_for_unit("directo-backend.service", timeout=900)
+                machine.wait_until_succeeds("curl -sf http://127.0.0.1/api/products > /dev/null", timeout=300)
+                machine.succeed(login % 80)
+
+                # nginx's reload turned on: what xty pays once
+                under_load("reload", "reload")
+                machine.succeed("curl -sf http://127.0.0.1/api/products > /dev/null")
+
+                # the Bend deploy: no answer lost, nginx reloaded only
+                lf, restarted = under_load("two", "two")
+                print(machine.succeed("journalctl -u directo-roll -o cat --no-pager | tail -30"))
+                machine.succeed("! grep -vqx 200 %s" % lf)
+                assert not restarted, "the Bend deploy restarted nginx"
+                machine.succeed("readlink -f /proc/$(systemctl show -p MainPID --value directo-backend)/exe | grep -q '/nix/store/[^/]*-directo-backend-bundle/'")
+                machine.succeed("readlink -f /proc/$(systemctl show -p MainPID --value directo-backend-b)/exe | grep -q '/nix/store/[^/]*-directo-backend-bundle/'")
+                # each instance signs the admin in with the credential's hash
+                machine.succeed(login % 3002)
+                machine.succeed(login % 3012)
+                machine.succeed(login % 80)
+                # the password went to each unit's passfile, never to a log
+                print(machine.succeed("stat -c '%a %U %n' /run/directo-backend/pgpass /run/directo-backend-b/pgpass"))
+                machine.succeed("! journalctl -o cat --no-pager | grep -qF 'rd%x'")
+                machine.succeed("! journalctl -o cat --no-pager | grep -qF 'p%40ss'")
+              '';
+            };
+
             # the laws catch each mistake server/test/mutants.sh makes
             mutants = inBendCheck "mutants" ''
               bash server/test/mutants.sh > "$out" 2>&1 || { cat "$out"; exit 1; }
