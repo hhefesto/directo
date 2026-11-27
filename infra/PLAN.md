@@ -8,9 +8,9 @@ never touch xpsoasis or xesoasis production.
 | phase | what | status |
 |---|---|---|
 | 0 | read only: DNS owners, OVH vs Hetzner prices, the new scope rule written into oasis-infra's HANDOFF | done; oasis-infra `plan-scope` f07397b, local |
-| 1 | terranix + OpenTofu configs, topology.nix, hosts.json, encrypted state, the lab's NixOS system, the Bend spec and its gates, CI | done; this branch (`plan-terranix`), local, not pushed |
-| 2 | the lab on OVH: bootstrap, apply, install, deploy, restore drill, drift, binary cache, destroy | waiting for OVH credentials and the owner's OK to rent |
-| 2b | the deck **directo-devops.hhefesto.dev**, for Flox's Infrastructure & Operations team | built (~/src/directo-devops-site 0a9abe9, local); to rerun with the lab's results; serving it needs an nginx host on xty (enc), a DNS record, and the owner's OK |
+| 1 | terranix + OpenTofu configs, topology.nix, hosts.json, encrypted state, the lab's NixOS system, the Bend spec and its gates, CI | done; this branch (`plan-terranix`), pushed 2026-11-26, CI green |
+| 2 | the lab on OVH: bootstrap, apply, install, deploy, restore drill, drift, binary cache, destroy | paused (needs renting); what could run on xty and olimpo did (updates below) |
+| 2b | the deck **directo-devops.hhefesto.dev**, for Flox's Infrastructure & Operations team | live, served by xty (enc); rerun with xty's results |
 | 3 | the same for xpsoasis (oasis-infra): CI evaluating every host, the spec in CI, a scope check, dev and builder under OpenTofu by import, a binary cache, staging on OVH | after phase 2, with the owner's approval; merges need OK (master deploys dev) |
 | 3b | the deck **xpsoasis-devops.hhefesto.dev**, also for Flox engineers | after phase 3 |
 | 4 | mugen for developers: a pilot on directo first, through a Flox environment; no admin keys, no provider tokens | after Dec 2 |
@@ -83,7 +83,7 @@ olimpo." Done on xty and olimpo, nothing rented:
 | drift | the comment on directo-devops.hhefesto.dev edited by hand in Cloudflare | **done**: `tf xty drift` exit 2 showing the comment; put back; `tf xty refresh` took Cloudflare's new timestamps; exit 0 |
 | a record made by OpenTofu | cache.hhefesto.dev, kept | **done**: `1 to add`, applied; hosts.json has three records |
 | binary cache | static files on xty (enc `directo-cache.nix`, deployed), signed on olimpo, uploaded by `nix run .#cache-push -- xty` | **done**: 204 paths in the closure, 183 on cache.nixos.org, 21 signed and uploaded (715 MB on xty, Lean 4.34.0 among them); `nix store verify` passes with directo-cache-1 and refuses another key |
-| CI on this branch | `.github/workflows/infra.yml` runs on pushes to plan-terranix too, with the cache | see below |
+| CI on this branch | `.github/workflows/infra.yml` runs on pushes to plan-terranix too, with the cache | **done**: e08826b pushed to github.com/hhefesto/directo (public); run 45936280994 passed, the whole job 74 s; BendTT, bend and OpenTofu came from cache.hhefesto.dev; every gate and must-fail test ran |
 | server protection | delete and rebuild protection on xty | **not done**: `~/xty-api-token` is read only (`forbidden`); the owner turns it on in Hetzner's console, or gives a read-write token |
 | Hetzner backups | | not done: they cost extra |
 | backup timer on olimpo | enc `directo-backup` at 02:15 | waits for the owner's `ns` (needs sudo) |
