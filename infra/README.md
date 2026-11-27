@@ -45,7 +45,9 @@ without being able to break it:
   (`prevent_destroy`, and plan-check refuses a plan that deletes one; the
   check `plan-check-xty-must-fail` proves it would). Each record's address
   is the server's, so if xty ever moved, the plan would show the records
-  following it. No other record in the zone is OpenTofu's.
+  following it.
+- **The binary cache's record is made by OpenTofu**: cache.hhefesto.dev,
+  also kept. No other record in the zone is OpenTofu's.
 - **The tokens**: `~/xty-api-token` (Hetzner Cloud, xty's own project) and
   `~/cloudflare-api-token`, both mode 600; `nix run .#tf` exports them and
   never prints them.
@@ -59,13 +61,53 @@ nix run .#tf -- xty apply      # a person: writes the import into the state
                                # (encrypted, committed); changes no record
 nix run .#tf -- xty plan       # then: "No changes"
 nix run .#tf -- xty drift      # any time: exit 2 when the world moved
+nix run .#tf -- xty refresh    # after a drift that is fine (put back by
+                               # hand): the world's values into the state
 ```
 
-Run on 2026-11-26: `Plan: 2 to import, 0 to add, 0 to change, 0 to
-destroy`, so the declared records match Cloudflare's exactly; plan-check
-passed it (deletes nothing). The server read: cx33 in hel1, address
-62.238.6.4, **delete and rebuild protection off, Hetzner backups off**.
-The import has not been applied.
+Run on 2026-11-26 (the owner: "Do everything that doesn't need extra
+renting. You have xty and olimpo"):
+
+1. `Plan: 2 to import, 0 to add, 0 to change, 0 to destroy`, so the
+   declared records matched Cloudflare's exactly; plan-check passed it.
+   **Applied**: `2 imported`. Then `tf xty drift`: no differences (exit 0).
+2. **The drift test**: the comment on directo-devops.hhefesto.dev edited by
+   hand in Cloudflare; `tf xty drift` caught it (exit 2, the comment shown
+   changing); the comment put back. Cloudflare's own timestamps
+   (`modified_on`, `comment_modified_on`) still differed, so drift still
+   said exit 2 until `nix run .#tf -- xty refresh` took them into the
+   state (it writes the state only); then exit 0.
+3. **cache.hhefesto.dev**: `Plan: 1 to add, 0 to change, 0 to destroy`,
+   applied, then `tf-hosts xty` (three records in hosts.json) and drift
+   exit 0.
+
+The server read: cx33 in hel1, address 62.238.6.4, **delete and rebuild
+protection off, Hetzner backups off**. Turning protection on failed: the
+token in `~/xty-api-token` is read only (`forbidden`), which is also why
+OpenTofu here cannot change the server. Hetzner's backups cost extra (a
+share of the server's price), so they stay off; directo's own backups are
+enc's `directo-backup`.
+
+## The binary cache, on xty
+
+`https://cache.hhefesto.dev`, key
+`directo-cache-1:iE/HQg1DI09LQsWn0Wqwo3szLl6HpJ8MpmLAc9N0bOY=`
+(`secrets/keys.nix`; the private half is `secrets/infra/cache-signing-key.age`).
+
+- **What is in it**: what CI would otherwise build: Lean v4.34.0 (Bend's
+  `--verdict` kernel), BendTT, bend, OpenTofu with its providers, the infra
+  apps. Only the paths cache.nixos.org lacks are uploaded; a client takes
+  the rest from there. No check result is in it, so CI's gates always run.
+- **Who writes**: a person on olimpo, `nix run .#cache-push -- xty`. It
+  signs on olimpo, into a file cache (`~/.cache/directo-nix-cache`), and
+  rsyncs the archives, then their `.narinfo` files, to xty as the
+  `directo-cache` user, whose one key may only rsync into
+  `/var/lib/directo-cache` (rrsync). xty never holds the signing key.
+- **Who serves**: nginx on xty (enc's `directo-cache.nix`): static files,
+  no listing, `nix-cache-info` fixed with priority 50 (cache.nixos.org
+  first).
+- **Who reads**: CI (`.github/workflows/infra.yml`), and anyone who adds
+  the substituter and trusts the key; a path not signed by it is refused.
 
 ## The spec (Bend 2, Conal Elliott's denotational design)
 

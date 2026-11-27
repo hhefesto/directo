@@ -30,7 +30,11 @@
     # production: xty, configured and deployed by hand, through ~/src/enc.
     # Declared so the scope check can prove no tool here deploys, builds or
     # makes it.  OpenTofu only reads the server (infra/tf/xty.nix: a data
-    # source) and keeps its two Cloudflare records.
+    # source) and keeps its Cloudflare records: directo's two, imported, and
+    # the binary cache's, made by OpenTofu (the owner, 2026-11-26: "Do
+    # everything that doesn't need extra renting.  You have xty and
+    # olimpo").  The cache is static files on xty that olimpo signs and
+    # uploads (`nix run .#cache-push -- xty`); xty never holds its key.
     xty = {
       env = "prod";
       production = true;
@@ -39,7 +43,14 @@
       ci = false;
       hcloud.server = "xty";
       cloudflare.zoneId = "b641959f82dda3c6bcd4e17d9a5f39c1"; # hhefesto.dev
-      dns = [ "directo.hhefesto.dev" "directo-devops.hhefesto.dev" ];
+      dns = [ "directo.hhefesto.dev" "directo-devops.hhefesto.dev" "cache.hhefesto.dev" ];
+      # enc's directo-cache.nix on xty: nginx serves `dir`; `user` may only
+      # rsync into it (rrsync), with olimpo's key
+      cache = {
+        url = "https://cache.hhefesto.dev";
+        user = "directo-cache";
+        dir = "/var/lib/directo-cache";
+      };
     };
 
     # development: olimpo runs directo.local, also through enc

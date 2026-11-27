@@ -8,7 +8,7 @@ name: infra
 on:
   pull_request:
   push:
-    branches: [master]
+    branches: [master, plan-terranix]
 
 permissions:
   contents: read
@@ -26,14 +26,16 @@ jobs:
 
       - uses: cachix/install-nix-action@v31
         with:
+          # directo's own cache (cache.hhefesto.dev, served by xty; olimpo
+          # signs and uploads with `nix run .#cache-push -- xty`): Lean
+          # v4.34.0 for Bend's --verdict kernel, BendTT, bend and OpenTofu,
+          # which would otherwise build here (Lean alone about half an hour).
+          # Only tools: the gates themselves always run.
           extra_nix_config: |
-            extra-substituters = https://nixcache.reflex-frp.org
-            extra-trusted-public-keys = ryantrinkle.com-1:JJiAKaRv9mwhkerZRpQmMkMsk+p2JXCetKFVJFgZB6Y=
+            extra-substituters = https://nixcache.reflex-frp.org https://cache.hhefesto.dev
+            extra-trusted-public-keys = ryantrinkle.com-1:JJiAKaRv9mwhkerZRpQmMkMsk+p2JXCetKFVJFgZB6Y= directo-cache-1:iE/HQg1DI09LQsWn0Wqwo3szLl6HpJ8MpmLAc9N0bOY=
 
-      # Each gate, and the test that proves it can fail.  The first run
-      # builds Lean v4.34.0 for Bend's --verdict kernel (about half an hour);
-      # the lab's binary cache (infra/README.md, phase 2) is what makes later
-      # runs fast.
+      # Each gate, and the test that proves it can fail.
       - name: the laws hold, and a false one is refused
         run: nix build -L .#checks.x86_64-linux.spec .#checks.x86_64-linux.spec-must-fail
 
@@ -45,7 +47,11 @@ jobs:
           .#checks.x86_64-linux.facts-bad-named
 
       - name: plans that delete a kept resource are refused
-        run: nix build -L .#checks.x86_64-linux.plan-check .#checks.x86_64-linux.plan-check-must-fail
+        run: >-
+          nix build -L
+          .#checks.x86_64-linux.plan-check
+          .#checks.x86_64-linux.plan-check-must-fail
+          .#checks.x86_64-linux.plan-check-xty-must-fail
 
       - name: the OpenTofu configs validate against the providers' schemas
         run: nix build -L .#checks.x86_64-linux.tf-validate

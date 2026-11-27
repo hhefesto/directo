@@ -8,7 +8,8 @@
 #                topology.nix keeps xty `tofu = false`, and the scope check
 #                (spec/Check.bend) still proves no production host is an
 #                OpenTofu instance.
-#   its records  directo's two Cloudflare records, imported as they are, each
+#   its records  directo's two Cloudflare records, imported as they are, and
+#                the binary cache's (cache.hhefesto.dev), made here; each
 #                kept: a plan that would delete one is refused by plan-check
 #                (spec/PlanCheck.bend) and by OpenTofu itself
 #                (prevent_destroy).
@@ -25,8 +26,13 @@ let
   recordId = fqdn: builtins.replaceStrings [ "." ] [ "_" ] fqdn;
   # Each record as Cloudflare holds it on 2026-11-26 (read with the API), so
   # the import plans no change.  The ids are Cloudflare's, for the import
-  # only; once imported, the state holds them.
+  # only; once imported, the state holds them.  A record with no id is made
+  # by OpenTofu.
   records = {
+    "cache.hhefesto.dev" = {
+      id = null;
+      comment = "directo's binary cache, served by xty (enc)";
+    };
     "directo.hhefesto.dev" = {
       id = "bfcabdcf11c8f986db0df543c1f7a075";
       comment = "xty origin";
@@ -74,7 +80,7 @@ assert lib.sort lib.lessThan (lib.attrNames records) == lib.sort lib.lessThan x.
   import = lib.mapAttrsToList (fqdn: r: {
     to = "cloudflare_dns_record.${recordId fqdn}";
     id = "${x.cloudflare.zoneId}/${r.id}";
-  }) records;
+  }) (lib.filterAttrs (_: r: r.id != null) records);
 
   # `nix run .#tf-hosts -- xty` writes these two into infra/hosts.json
   output.hosts.value.xty.ipv4 = ip;

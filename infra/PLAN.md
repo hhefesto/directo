@@ -71,3 +71,24 @@ infra/README.md "xty, directo's production box, in OpenTofu"):
 Found by the plan: xty has **delete and rebuild protection off**, and
 Hetzner's own backups off. Turning delete protection on is a change to
 production, so it waits for the owner.
+
+## Update, 2026-11-26, night: "Do everything that doesn't need extra renting"
+
+The owner: "Do everything that doesn't need extra renting. You have xty and
+olimpo." Done on xty and olimpo, nothing rented:
+
+| lab step | on xty | status |
+|---|---|---|
+| apply | the import of directo's two records into the encrypted, committed state (`infra/tf/xty/terraform.tfstate`) | **done**: `2 imported`, then no changes |
+| drift | the comment on directo-devops.hhefesto.dev edited by hand in Cloudflare | **done**: `tf xty drift` exit 2 showing the comment; put back; `tf xty refresh` took Cloudflare's new timestamps; exit 0 |
+| a record made by OpenTofu | cache.hhefesto.dev, kept | **done**: `1 to add`, applied; hosts.json has three records |
+| binary cache | static files on xty (enc `directo-cache.nix`, deployed), signed on olimpo, uploaded by `nix run .#cache-push -- xty` | **done**: 204 paths in the closure, 183 on cache.nixos.org, 21 signed and uploaded (715 MB on xty, Lean 4.34.0 among them); `nix store verify` passes with directo-cache-1 and refuses another key |
+| CI on this branch | `.github/workflows/infra.yml` runs on pushes to plan-terranix too, with the cache | see below |
+| server protection | delete and rebuild protection on xty | **not done**: `~/xty-api-token` is read only (`forbidden`); the owner turns it on in Hetzner's console, or gives a read-write token |
+| Hetzner backups | | not done: they cost extra |
+| backup timer on olimpo | enc `directo-backup` at 02:15 | waits for the owner's `ns` (needs sudo) |
+| copy to delfos | | waits for delfos to be on |
+
+Still waiting for the owner: the xpsoasis phase (3, 3b), and mugen for
+developers (4, after Dec 2). The OVH lab (2) needs renting, so it stays
+paused.

@@ -6,11 +6,14 @@
 #                         that must fail
 #   apps    (a person)    nix run .#tf -- <state|lab|xty> <plan|apply|...>,
 #                         .#tf-hosts, .#lab-secrets, .#lab-install,
-#                         .#lab-deploy, .#lab-drill
+#                         .#lab-deploy, .#lab-drill, .#cache-push
 #
-# Nothing here acts on production: topology.nix declares xty only so that
-# spec/Check.bend can prove no OpenTofu resource, deploy-rs node or CI build
-# names it.
+# Nothing here builds, deploys or configures production: topology.nix declares
+# xty so that spec/Check.bend can prove no OpenTofu instance, deploy-rs node
+# or CI build names it.  What a person may do to xty from here: `tf xty`
+# reads the server and keeps its Cloudflare records, and `cache-push xty`
+# uploads signed files into the one directory enc's directo-cache.nix lets
+# it write (rrsync).
 { inputs, self, lib, ... }:
 let
   system = "x86_64-linux";
@@ -403,27 +406,73 @@ in
       };
 
       # Signs and uploads what CI and the lab would otherwise build: the
-      # BendTT kernel and its Lean, OpenTofu with its providers, and the
-      # lab's whole system (the ghcjs frontend in it).
+      # BendTT kernel and its Lean, bend, OpenTofu with its providers, the
+      # infra apps, and (to the lab's bucket) the lab's whole system (the
+      # ghcjs frontend in it).
+      #
+      #   cache-push xty   to cache.hhefesto.dev: only the paths
+      #                    cache.nixos.org lacks are signed here, into a file
+      #                    cache on olimpo, and rsynced to xty, whose
+      #                    directo-cache user may write that directory and
+      #                    nothing else (rrsync).  The key stays here.
+      #   cache-push lab   to the lab's OVH bucket (phase 2, paused)
       cachePush = ipkgs.writeShellApplication {
         name = "cache-push";
-        runtimeInputs = [ tfApp ipkgs.age ipkgs.jq ipkgs.git ];
+        runtimeInputs = [ tfApp ipkgs.age ipkgs.jq ipkgs.git ipkgs.curl ipkgs.rsync
+          ipkgs.openssh ipkgs.findutils ipkgs.coreutils ];
         text = ''
           ${die}
           ${repoRoot}
           ${person "cache-push"}
+          [ $# -eq 1 ] || die "usage: cache-push <xty|lab>"
           ${ageKey}
           work=$(mktemp -d)
           trap 'rm -rf "$work"' EXIT
           umask 077
           age -d -i "$age_key" -o "$work/signing-key" "$root/secrets/infra/cache-signing-key.age"
+          tools=("$root#bendtt" "$root#lean4" "$root#bend" "$root#tofu" "$root#infra-tools")
+          if [ "$1" = xty ]; then
+            files=''${DIRECTO_CACHE_FILES:-$HOME/.cache/directo-nix-cache}
+            ip=$(jq -r .hosts.xty.ipv4 "$root/infra/hosts.json")
+            [ -n "$ip" ] && [ "$ip" != null ] || die "no xty address in infra/hosts.json (nix run .#tf-hosts -- xty)"
+            nix build --no-link --print-out-paths "''${tools[@]}" > "$work/tops"
+            # shellcheck disable=SC2046
+            nix path-info -r $(cat "$work/tops") | sort -u > "$work/closure"
+            # what cache.nixos.org has, a client takes from there
+            sed 's|^/nix/store/\([a-z0-9]*\)-.*|\1|' "$work/closure" \
+              | xargs -P 32 -I{} curl -s -o /dev/null -w '%{http_code} {}\n' "https://cache.nixos.org/{}.narinfo" \
+              | awk '$1 == 200 { print $2 }' | sort -u > "$work/upstream"
+            grep -v -F -f "$work/upstream" "$work/closure" > "$work/push" || true
+            echo "closure $(wc -l < "$work/closure") paths; on cache.nixos.org $(wc -l < "$work/upstream"); to sign and upload $(wc -l < "$work/push")"
+            mkdir -p "$files"
+            # the whole closure into the file cache here (a binary cache keeps
+            # no path whose references it lacks); only the paths
+            # cache.nixos.org lacks go to xty
+            # shellcheck disable=SC2046
+            nix copy --to "file://$files?compression=zstd&secret-key=$work/signing-key" $(cat "$work/tops")
+            while read -r p; do
+              h=''${p#/nix/store/}
+              h=''${h%%-*}
+              [ -f "$files/$h.narinfo" ] || die "$p is not in $files"
+              sed -n 's/^URL: //p' "$files/$h.narinfo" >> "$work/nars"
+              echo "$h.narinfo" >> "$work/narinfos"
+            done < "$work/push"
+            ssh="ssh -i $HOME/.ssh/id_ed25519 -o IdentitiesOnly=yes"
+            # the archives first, then the .narinfo files that point at them,
+            # so no client sees a .narinfo whose archive is not there yet
+            rsync -rt --chmod=D755,F644 -e "$ssh" --files-from="$work/nars" "$files/" "${topology.hosts.xty.cache.user}@$ip:"
+            rsync -rt --chmod=D755,F644 -e "$ssh" --files-from="$work/narinfos" "$files/" "${topology.hosts.xty.cache.user}@$ip:"
+            echo "pushed: $(cat "$work/tops" | tr '\n' ' ')"
+            echo "substituter: ${topology.hosts.xty.cache.url}  trusted key: ${keys.cache}"
+            exit 0
+          fi
+          [ "$1" = lab ] || die "no cache named $1 (xty or lab)"
           creds=$(tf lab output -json cache)
           AWS_ACCESS_KEY_ID=$(jq -r .cache_writer.access_key_id <<<"$creds")
           AWS_SECRET_ACCESS_KEY=$(jq -r .cache_writer.secret_access_key <<<"$creds")
           export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
           unset creds
-          paths=$(nix build --no-link --print-out-paths \
-            "$root#bendtt" "$root#lean4" "$root#tofu" \
+          paths=$(nix build --no-link --print-out-paths "''${tools[@]}" \
             "$root#nixosConfigurations.lab.config.system.build.toplevel")
           # shellcheck disable=SC2086
           nix copy --to "${cacheUrl}&secret-key=$work/signing-key" $paths
