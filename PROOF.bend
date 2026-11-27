@@ -124,3 +124,6 @@ def Laws.addr_route():
 
 def Laws.sourced():
   {==}
+
+def Laws.drawn():
+  {==}

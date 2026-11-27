@@ -123,3 +123,10 @@ law addr_route:
 # and chart too (every bar under a chart heading that names its source).
 law sourced:
   {D.sourced(Dk.deck()) == True{} : Bool}
+
+# Every animation can be drawn: its bands and stops fit its grid, no two
+# stops share a place, every hop joins two different stops that exist, no
+# two hops join the same two, and no two animations share a name (a name is
+# an animation's clock).
+law drawn:
+  {D.drawn(Dk.deck()) == True{} : Bool}

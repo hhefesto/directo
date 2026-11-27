@@ -1,12 +1,21 @@
 # directo-devops-site
 
-https://directo-devops.hhefesto.dev (not deployed yet): a deck on directo's
+https://directo-devops.hhefesto.dev (served by xty, a vhost in ~/src/enc): a deck on directo's
 infrastructure for Flox's Infrastructure & Operations team. An OVH lab
 declared with terranix and OpenTofu, installed by nixos-anywhere, deployed
 by deploy-rs, secrets in agenix, and a spec in Bend whose laws are proven
 and rechecked by the BendTT kernel. A [bend-frp](https://github.com/hhefesto/bend-frp)
 page, built the same way as telomare-site (its Doc, Nav, Render, Claims,
 laws and proofs are telomare-site's; the slides are new).
+
+Two slides are animations (3, the data flow; 4, dev, staging and prod):
+`Doc.bend`'s `Anim` block, a grid of stops and the hops it plays in turn,
+drawn as an SVG whose SMIL moves a dot along each hop; the page's script
+does nothing for it. Each is checked by the law `drawn` (every hop joins
+two stops that exist, nothing off its grid, one clock per animation), and
+its steps are also written out under it. Slides 9 to 11 go through the
+laws one by one (the spec's fourteen, the backup's twelve, the deploy's
+fifteen): what each says, and how it protects the store.
 
 Keys: → or space for the next slide, ← back, Home and End, `a` (or Escape)
 for every slide on one page; `#N` in the address is slide N, `#all` the
@@ -31,5 +40,3 @@ source.
 
 - Rerun the deck once the lab has run: the drill, the drift, the cache and
   the bill become measured claims.
-- Serving it: an nginx virtual host on xty (enc) and a DNS record for
-  directo-devops.hhefesto.dev, both with the owner's OK.
