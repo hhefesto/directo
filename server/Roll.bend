@@ -208,7 +208,7 @@ def say.each(ls: List<&2, String>) -> IO(Unit):
 def gate.end(+old: String, bad: List<&2, String>, ok: Bool) -> IO(Unit):
   match ok:
     case True{}:
-      IO.print("directo-roll: gate: no contract among the new migrations")
+      IO.print("directo-roll: gate: passed: every contract among the new migrations (if any) is one the running release holds back")
     case False{}:
       do IO<Unit>:
         say.each(bad)
