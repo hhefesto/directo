@@ -333,6 +333,9 @@
                   serverName = "localhost";
                   ports = { nginx = 80; backend = 3002; backendB = 3012; };
                 };
+                # as on xty from the first deploy on: a configuration change
+                # reloads nginx, never restarts it
+                services.nginx.enableReload = true;
                 environment.systemPackages = [ load pkgs.curl ];
                 virtualisation.memorySize = 2048;
                 virtualisation.cores = 2;
@@ -393,6 +396,9 @@
                   ports = { nginx = 80; backend = 3002; };
                   packages.backend = backendBundleHaskell;
                 };
+                # as on xty from the first deploy on: a configuration change
+                # reloads nginx, never restarts it
+                services.nginx.enableReload = true;
                 environment.systemPackages = [ load pkgs.curl ];
                 virtualisation.memorySize = 2048;
                 virtualisation.cores = 2;

@@ -355,6 +355,13 @@ in {
         }
       ];
 
+      # Without nginx's reload, a switch that changes its configuration (a
+      # vhost anywhere on the host) restarts nginx: every site is down for that
+      # moment. The rehearsal of the first deploy saw it: 11 requests of 125
+      # unanswered, nginx restarted for the new upstream.
+      warnings = lib.optional (!config.services.nginx.enableReload)
+        "services.directo.profile.ports.backendB: services.nginx.enableReload is off, so a switch that changes nginx's configuration restarts nginx, and every site on the host is down for that moment; set it to true for deploys without downtime (turning it on restarts nginx once).";
+
       # the second instance: started (and restarted) by directo-roll only, so
       # that it never runs before the gate and the migrations
       systemd.services.directo-backend-b = backendService "directo-backend-b" cfg.ports.backendB;
