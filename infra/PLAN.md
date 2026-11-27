@@ -11,8 +11,8 @@ never touch xpsoasis or xesoasis production.
 | 1 | terranix + OpenTofu configs, topology.nix, hosts.json, encrypted state, the lab's NixOS system, the Bend spec and its gates, CI | done; this branch (`plan-terranix`), pushed 2026-11-26, CI green |
 | 2 | the lab on OVH: bootstrap, apply, install, deploy, restore drill, drift, binary cache, destroy | paused (needs renting); what could run on xty and olimpo did (updates below) |
 | 2b | the deck **directo-devops.hhefesto.dev**, for Flox's Infrastructure & Operations team | live, served by xty (enc); rerun with xty's results |
-| 3 | the same for xpsoasis (oasis-infra): CI evaluating every host, the spec in CI, a scope check, dev and builder under OpenTofu by import, a binary cache, staging on OVH | after phase 2, with the owner's approval; merges need OK (master deploys dev) |
-| 3b | the deck **xpsoasis-devops.hhefesto.dev**, also for Flox engineers | after phase 3 |
+| 3 | the same for xpsoasis (oasis-infra): CI evaluating every host, the spec in CI, a scope check, dev and builder under OpenTofu by import, a binary cache, staging on OVH | started 2026-11-26 on the owner's OK; steps 1-2 done on branch `phase3-ci` (below); the rest waits for him |
+| 3b | the deck **xpsoasis-devops.hhefesto.dev**, also for Flox engineers | drafted locally (`~/src/xpsoasis-devops-site`, e93d844); not published |
 | 4 | mugen for developers: a pilot on directo first, through a Flox environment; no admin keys, no provider tokens | after Dec 2 |
 
 ## Phase 2, step by step
@@ -92,3 +92,31 @@ olimpo." Done on xty and olimpo, nothing rented:
 Still waiting for the owner: the xpsoasis phase (3, 3b), and mugen for
 developers (4, after Dec 2). The OVH lab (2) needs renting, so it stays
 paused.
+
+## Update, 2026-11-27: phase 3 on oasis-infra (branch `phase3-ci`)
+
+The owner, 11-26: "Yes" to phase 3 on xpsoasis, without touching xpsoasis or
+xesoasis production and without merging to master until he OKs it.
+
+| step | what | status |
+|---|---|---|
+| 1 | CI on every branch (`check.yml`, `nix build .#ci`): every host evaluated, each pure gate with a must-fail test, the Bend spec with `--verdict`, the scope rule as the owner's data (`spec/Pins.bend`) | **done**: 1496986, pushed; 29 checks, 14 of them must fail |
+| 2 | dev box and builder under OpenTofu by `import` | **done**: 28d2368 (plan 6 to import, 0 to change), pushed; the owner chose import + delete/rebuild protection + addresses kept; applied 2026-11-27 (6 imported, 6 changed, 0 destroyed; drift clean), 511bbae, local. A drift check in CI needs a read-only Hetzner token |
+| 3 | binary cache from the builder | waits for the owner: SSH-signed (proposed) or HTTPS |
+| 4 | DNS for the non-production names | waits for the owner (GoDaddy; any DNS change needs his OK) |
+| 5 | staging | waits: the plan put it on OVH, paused |
+| 6 | builder and dev box to OVH | waits: OVH paused |
+
+Also on the branch, local: `promote` limited to dev -> staging, refused
+onto prod and tested by running it, with its law (2a964dd; the README had
+shown `promote xpsoasis staging prod`); directo's two plan laws in
+oasis-infra's spec (c37c146); the access guard and the backup gate given
+meanings and laws (26fb50e: access_silent, fresh_app, covers_app,
+gate_fresh, gate_stricter). oasis-infra's spec: 20 laws, `--verdict` passes.
+Found: oasis-infra's backup gate asks freshness of the newest snapshot
+alone, so it is stricter than the plan's meaning of fresh; `gate_stricter` proves
+it by example. A mistake: checking the apply, `hcloud server list` fetched
+production's server rows too (only the two in-scope rows were printed).
+
+The builder's first run of `check.yml` (45995511405, on 28d2368) builds
+Lean once; it was still running at 12:30 UTC.
