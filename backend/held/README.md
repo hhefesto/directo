@@ -10,11 +10,14 @@ a release through only when the release running holds the same text here.
 So a contract takes two deploys: hold it (this release stops reading what it
 drops), then move it to `backend/migrations/` in a later release.
 
+Nothing is held now.
+
 - `V007__prune.sql` drops `products.description` and `users.picture`. The
   owner, 2026-11-27: "Hold it back to a later deploy, after the Bend backend
-  has run". The Haskell backend running in production reads both columns and
-  holds nothing, so moving V007 into the first Bend deploy would be refused
-  (the law `gate_v007`); from the release after it, which runs on a database
-  where the Bend backend (holding V007) is what serves, it can ship. The
-  rehearsal (flake check `rehearsal`, release v3) does just that, under
-  traffic.
+  has run". It was held here in the first Bend release (8f64171, deployed to
+  xty 2026-11-27 14:14), which reads neither column; it moved to
+  `backend/migrations/` in the release after it (the owner, 2026-11-27: "for
+  directo: you can commit, merge, push, deploy with migration"). The flake's
+  `backendBundleFirst` rebuilds that first release (V007 held), so the
+  rehearsals still deploy Haskell -> first Bend release -> this one
+  (`rehearsal-prod`'s `prune` step runs V007 under traffic).

@@ -81,6 +81,15 @@
             cp ${./backend/migrations}/*.sql "$out/share/directo/migrations/"
           '';
 
+          # The Haskell backend as production ran it before the Bend port: the
+          # six migrations, V007 not among them. The rehearsals of the first
+          # deploys start from it, as xty did (2026-11-27).
+          backendBundleHaskellSix = pkgs.runCommand "directo-backend-bundle-haskell-six" {} ''
+            cp -r ${backendBundleHaskell} "$out"
+            chmod -R u+w "$out"
+            rm "$out/share/directo/migrations/V007__prune.sql"
+          '';
+
           # The pinned Bend, from bend-frp (telemetry off; `--verdict` works
           # with Lean 4.34.0 in PATH, bend-frp's lean4)
           bend = inputs.bend-frp.packages.${system}.bend;
@@ -135,9 +144,22 @@
             done
             cp ../backend/migrations/*.sql "$out/share/directo/migrations/"
             # the contracts this release holds back, announced for the next
-            # one (backend/held/README.md; Deploy.bend's Gate.judge)
+            # one (backend/held/README.md; Deploy.bend's Gate.judge); none
+            # since V007 ran (2026-11-27)
             mkdir -p "$out/share/directo/held"
-            cp ../backend/held/*.sql "$out/share/directo/held/"
+            for f in ../backend/held/*.sql; do
+              if [ -e "$f" ]; then cp "$f" "$out/share/directo/held/"; fi
+            done
+          '';
+
+          # The first Bend release, as production ran it from 2026-11-27
+          # (14:14, directo 8f64171): this one's programs with V007 held back
+          # instead of run. The rehearsals deploy from it, as production did:
+          # Haskell -> this (V007 announced) -> backendBundle (V007 run).
+          backendBundleFirst = pkgs.runCommand "directo-backend-bundle-first" { } ''
+            cp -r ${backendBundle} "$out"
+            chmod -R u+w "$out"
+            mv "$out/share/directo/migrations/V007__prune.sql" "$out/share/directo/held/"
           '';
 
           # directo-roll (server/Roll.bend): the deploy of two instances, one
@@ -159,13 +181,14 @@
             wrapProgram "$out/bin/directo-load" --prefix PATH : ${lib.makeBinPath [ pkgs.curl ]}
           '';
 
-          # The rehearsal's releases: v1 is this one; v2 adds a column (an
-          # expansion); v3bad drops one nobody announced (a contract: the gate
-          # must refuse it); v3 runs V007, which v1 and v2 hold back and so
-          # announce. Each copies the one before, its programs included: the
-          # bundles differ in their migrations only.
+          # The rehearsal's releases: v1 is the first Bend one
+          # (backendBundleFirst); v2 adds a column (an expansion); v3bad drops
+          # one nobody announced (a contract: the gate must refuse it); v3 runs
+          # V007, which v1 and v2 hold back and so announce. Each copies the
+          # one before, its programs included: the bundles differ in their
+          # migrations only.
           bundleAfter = name: script: pkgs.runCommand "directo-backend-bundle-${name}" { } ''
-            cp -r ${backendBundle} "$out"
+            cp -r ${backendBundleFirst} "$out"
             chmod -R u+w "$out"
             cd "$out/share/directo/migrations"
             ${script}
@@ -181,7 +204,7 @@
           '';
           bundleV3 = bundleAfter "v3" ''
             cp ${v2Sql} V008__rehearsal.sql
-            cp ${./backend/held/V007__prune.sql} V007__prune.sql
+            cp ${./backend/migrations/V007__prune.sql} V007__prune.sql
           '';
 
           # The pages on bend-frp (web/build.sh: the storefront at /, the admin
@@ -332,6 +355,7 @@
                   mode = "development";
                   serverName = "localhost";
                   ports = { nginx = 80; backend = 3002; backendB = 3012; };
+                  packages.backend = backendBundleFirst;
                 };
                 # as on xty from the first deploy on: a configuration change
                 # reloads nginx, never restarts it
@@ -394,7 +418,7 @@
                   mode = "development";
                   serverName = "localhost";
                   ports = { nginx = 80; backend = 3002; };
-                  packages.backend = backendBundleHaskell;
+                  packages.backend = backendBundleHaskellSix;
                 };
                 # as on xty from the first deploy on: a configuration change
                 # reloads nginx, never restarts it
@@ -404,7 +428,7 @@
                 virtualisation.cores = 2;
                 specialisation.two.configuration.services.directo.profile = {
                   ports.backendB = 3012;
-                  packages.backend = lib.mkForce backendBundle;
+                  packages.backend = lib.mkForce backendBundleFirst;
                 };
               };
               testScript = ''
@@ -452,7 +476,7 @@
                   mode = "production";
                   serverName = "directo.test";
                   ports = { nginx = 80; backend = 3002; };
-                  packages.backend = backendBundleHaskell;
+                  packages.backend = backendBundleHaskellSix;
                   acmeEmail = "test@directo.test";
                   secrets = {
                     dbPasswordFile        = "/etc/directo-test/db-password";
@@ -476,6 +500,15 @@
                   services.nginx.enableReload = true;
                 };
                 specialisation.two.configuration = {
+                  services.nginx.enableReload = true;
+                  services.directo.profile = {
+                    ports.backendB = 3012;
+                    packages.backend = lib.mkForce backendBundleFirst;
+                  };
+                };
+                # the deploy after it, as xty takes it: this release, V007 run
+                # (announced by the first Bend release, which holds it)
+                specialisation.prune.configuration = {
                   services.nginx.enableReload = true;
                   services.directo.profile = {
                     ports.backendB = 3012;
@@ -517,6 +550,18 @@
                 # each instance signs the admin in with the credential's hash
                 machine.succeed(login % 3002)
                 machine.succeed(login % 3012)
+                machine.succeed(login % 80)
+
+                # V007, in the release after the first Bend one: the gate lets
+                # it through (the release running holds it), it drops its two
+                # columns, and no answer is lost
+                cols = "runuser -u postgres -- psql directo -tAc \"select count(*) from information_schema.columns where (table_name, column_name) in (('products','description'), ('users','picture'))\""
+                machine.succeed("%s | grep -qx 2" % cols)
+                lf, restarted = under_load("prune", "prune")
+                print(machine.succeed("journalctl -u directo-roll -o cat --no-pager | tail -30"))
+                machine.succeed("! grep -vqx 200 %s" % lf)
+                assert not restarted, "the V007 deploy restarted nginx"
+                machine.succeed("%s | grep -qx 0" % cols)
                 machine.succeed(login % 80)
                 # the password went to each unit's passfile, never to a log
                 print(machine.succeed("stat -c '%a %U %n' /run/directo-backend/pgpass /run/directo-backend-b/pgpass"))

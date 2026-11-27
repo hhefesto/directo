@@ -376,7 +376,15 @@ in {
       systemd.services.directo-roll = {
         description = "directo: the deploy (the migrations gate, the migrations, each instance in turn)";
         wantedBy = [ "multi-user.target" ];
-        after    = [ "postgresql.service" "postgresql-setup.service" "directo-migrate.service" "directo-backend.service" "nginx.service" ];
+        # after nginx-config-reload too: a switch that turns the two instances
+        # on also changes nginx's configuration, and nginx must have reloaded
+        # (new workers, which pass a refused request to the other instance)
+        # before an instance restarts: an old worker knows one instance only
+        # (rehearsal-first, 2026-11-27: the roll ran while nginx reloaded,
+        # and one request of 126 got 502). The old workers finish the
+        # requests they hold; a request they took just before may still meet
+        # a restart, which this ordering makes unlikely, not impossible.
+        after    = [ "postgresql.service" "postgresql-setup.service" "directo-migrate.service" "directo-backend.service" "nginx.service" "nginx-config-reload.service" ];
         wants    = [ "directo-backend.service" ];
         path     = [ config.systemd.package pkgs.curl pkgs.coreutils ];
 
