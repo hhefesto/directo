@@ -9,7 +9,8 @@
 #                (spec/Check.bend) still proves no production host is an
 #                OpenTofu instance.
 #   its records  directo's two Cloudflare records, imported as they are, and
-#                the binary cache's (cache.hhefesto.dev), made here; each
+#                the binary cache's (cache.hhefesto.dev) and the xpsoasis
+#                deck's (xpsoasis-devops.hhefesto.dev), made here; each
 #                kept: a plan that would delete one is refused by plan-check
 #                (spec/PlanCheck.bend) and by OpenTofu itself
 #                (prevent_destroy).
@@ -40,6 +41,12 @@ let
     "directo-devops.hhefesto.dev" = {
       id = "95ecb28fc5aa38791295e666788d6904";
       comment = "directo-devops deck, served by xty (enc)";
+    };
+    # the xpsoasis deck (the owner, 2026-11-27: "also publish the xpsoasis
+    # deck"); made here, like the cache's
+    "xpsoasis-devops.hhefesto.dev" = {
+      id = null;
+      comment = "xpsoasis-devops deck, served by xty (enc)";
     };
   };
   ip = "\${data.hcloud_server.xty.ipv4_address}";
