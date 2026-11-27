@@ -79,6 +79,47 @@ let
     // declare cfg.secrets.backendEnvFile        "directo-backend-env"         "root"
     // declare cfg.secrets.adminPasswordHashFile "directo-admin-password-hash" "root";
 
+  # Two instances (ports.backendB): directo-roll deploys, the switch
+  # restarts neither
+  rolling = cfg.ports.backendB != null;
+
+  # An instance of the backend: the unit `name`, listening on `port`
+  backendService = name: port: {
+    description = "directo backend" + lib.optionalString (name != "directo-backend") " (${name})";
+    after       = [ "postgresql.service" "postgresql-setup.service" "directo-migrate.service" ];
+    requires    = [ "postgresql.service" "postgresql-setup.service" "directo-migrate.service" ];
+
+    environment = {
+      DIRECTO_PORT            = toString port;
+      DIRECTO_PUBLIC_BASE_URL = publicBaseUrl;
+    } // bendEnv name // lib.optionalAttrs production {
+      DIRECTO_COOKIE_SECURE = "1";
+      # The backend runs as DynamicUser and cannot read a 0400 root-owned
+      # secret directly; systemd hands it a private copy.
+      DIRECTO_ADMIN_PASSWORD_HASH_FILE = "/run/credentials/${name}.service/admin-hash";
+    } // lib.optionalAttrs development {
+      DATABASE_URL = devDatabaseUrl;
+    };
+
+    serviceConfig = {
+      ExecStart   = "${cfg.packages.backend}/bin/directo-backend";
+      Restart     = "on-failure";
+      DynamicUser = true;
+    } // bendRuntime name // lib.optionalAttrs (production || cfg.secrets.backendEnvFile != null) {
+      # In development an explicit backendEnvFile can supply optional
+      # credentials (Mercado Pago token, Google OAuth client id/secret).
+      EnvironmentFile = [ backendEnvFile ];
+    } // lib.optionalAttrs production (hardening // {
+      LoadCredential = [ "admin-hash:${adminHashFile}" ];
+    });
+  } // lib.optionalAttrs rolling {
+    # directo-roll restarts it, after the gate and the migrations
+    restartIfChanged = false;
+  };
+
+  # What directo-roll compares an instance's last roll with: its unit file
+  unitToken = name: "${config.systemd.units."${name}.service".unit}";
+
   hardening = {
     NoNewPrivileges = true;
     PrivateTmp = true;
@@ -119,6 +160,19 @@ in {
         description = "Port the directo backend listens on.";
       };
 
+      backendB = lib.mkOption {
+        type = lib.types.nullOr lib.types.port;
+        default = null;
+        description = ''
+          A second instance of the backend, on this port. With it, nginx
+          sends /api/ to both instances (a request one refuses goes to the
+          other), a switch restarts neither, and directo-roll (server/Roll.bend)
+          deploys: the migrations gate, the migrations, then each instance in
+          turn, the other one serving (server/DEPLOY.bend's laws). Without it,
+          one instance, which the switch restarts.
+        '';
+      };
+
       database = lib.mkOption {
         type = lib.types.port;
         default = 5432;
@@ -157,6 +211,12 @@ in {
         type = lib.types.package;
         default = selfPackages.directo-backend-bundle;
         description = "The directo backend bundle (bin/directo-backend, bin/directo-migrate, share/directo/migrations): the Bend one by default; directo-backend-bundle-haskell is the Servant one.";
+      };
+
+      roll = lib.mkOption {
+        type = lib.types.package;
+        default = selfPackages.directo-roll;
+        description = "directo-roll (server/Roll.bend), which deploys the two instances one at a time (ports.backendB).";
       };
 
       staticRoot = lib.mkOption {
@@ -227,30 +287,8 @@ in {
       };
 
       # ── backend ──
-      systemd.services.directo-backend = {
-        description = "directo backend";
-        wantedBy    = [ "multi-user.target" ];
-        after       = [ "postgresql.service" "postgresql-setup.service" "directo-migrate.service" ];
-        requires    = [ "postgresql.service" "postgresql-setup.service" "directo-migrate.service" ];
-
-        environment = {
-          DIRECTO_PORT            = toString cfg.ports.backend;
-          DIRECTO_PUBLIC_BASE_URL = publicBaseUrl;
-        } // bendEnv "directo-backend" // lib.optionalAttrs production {
-          DIRECTO_COOKIE_SECURE = "1";
-        } // lib.optionalAttrs development {
-          DATABASE_URL = devDatabaseUrl;
-        };
-
-        serviceConfig = {
-          ExecStart   = "${cfg.packages.backend}/bin/directo-backend";
-          Restart     = "on-failure";
-          DynamicUser = true;
-        } // bendRuntime "directo-backend" // lib.optionalAttrs (production || cfg.secrets.backendEnvFile != null) {
-          # In development an explicit backendEnvFile can supply optional
-          # credentials (Mercado Pago token, Google OAuth client id/secret).
-          EnvironmentFile = [ backendEnvFile ];
-        };
+      systemd.services.directo-backend = backendService "directo-backend" cfg.ports.backend // {
+        wantedBy = [ "multi-user.target" ];
       };
 
       # ── nginx ──
@@ -276,8 +314,30 @@ in {
             tryFiles = "$uri $uri/ /admin/index.html";
           };
           locations."/api/" = {
-            proxyPass = "http://127.0.0.1:${toString cfg.ports.backend}";
+            proxyPass = if rolling
+              then "http://directo_backend"
+              else "http://127.0.0.1:${toString cfg.ports.backend}";
             recommendedProxySettings = true;
+            # an instance that refuses (restarting) passes the request on to
+            # the other; a request it took and then dropped is passed on only
+            # when it is idempotent (nginx never resends a POST it sent)
+            extraConfig = lib.optionalString rolling ''
+              proxy_next_upstream error timeout http_502 http_503 http_504;
+              proxy_next_upstream_tries 2;
+              proxy_connect_timeout 2s;
+            '';
+          };
+        };
+        # max_fails = 0: nginx never marks an instance down for a refusal (by
+        # default one refusal does, for 10 s): a refusal passes the request
+        # to the other at once, and an instance back up gets requests again
+        # at once. With the default, the rehearsal saw 38 requests of 101 get
+        # 502 ("no live upstreams"): B, refused while it restarted, was still
+        # marked down when A restarted.
+        upstreams = lib.mkIf rolling {
+          directo_backend.servers = {
+            "127.0.0.1:${toString cfg.ports.backend}"  = { max_fails = 0; };
+            "127.0.0.1:${toString cfg.ports.backendB}" = { max_fails = 0; };
           };
         };
       };
@@ -285,6 +345,56 @@ in {
       networking.firewall.allowedTCPPorts = lib.mkIf cfg.openFirewall
         ([ cfg.ports.nginx ] ++ lib.optional production 443);
     }
+
+    # ── two instances, deployed by directo-roll ──
+    (lib.mkIf rolling {
+      assertions = [
+        {
+          assertion = cfg.ports.backendB != cfg.ports.backend;
+          message = "services.directo.profile.ports.backendB must differ from ports.backend.";
+        }
+      ];
+
+      # the second instance: started (and restarted) by directo-roll only, so
+      # that it never runs before the gate and the migrations
+      systemd.services.directo-backend-b = backendService "directo-backend-b" cfg.ports.backendB;
+
+      # the switch leaves the migrations to directo-roll too (a restart of
+      # directo-migrate would restart directo-backend with it: Requires=)
+      systemd.services.directo-migrate.restartIfChanged = false;
+
+      # A switch that changes either instance changes this unit, and so
+      # restarts it: the deploy (server/Roll.bend). At boot it rolls the
+      # instances once, one at a time, the site not up yet.
+      systemd.services.directo-roll = {
+        description = "directo: the deploy (the migrations gate, the migrations, each instance in turn)";
+        wantedBy = [ "multi-user.target" ];
+        after    = [ "postgresql.service" "postgresql-setup.service" "directo-migrate.service" "directo-backend.service" "nginx.service" ];
+        wants    = [ "directo-backend.service" ];
+        path     = [ config.systemd.package pkgs.curl pkgs.coreutils ];
+
+        environment = {
+          MIGRATIONS_DIR = "${cfg.packages.backend}/share/directo/migrations";
+        } // bendEnv "directo-roll" // lib.optionalAttrs development {
+          DATABASE_URL = devDatabaseUrl;
+        };
+
+        serviceConfig = {
+          Type            = "oneshot";
+          RemainAfterExit = true;
+          StateDirectory  = "directo-roll";
+          TimeoutStartSec = "20min";
+          ExecStart = lib.concatStringsSep " " [
+            "${cfg.packages.roll}/bin/directo-roll"
+            "${cfg.packages.backend}"
+            "directo-backend.service"   (toString cfg.ports.backend)  (unitToken "directo-backend")
+            "directo-backend-b.service" (toString cfg.ports.backendB) (unitToken "directo-backend-b")
+          ];
+        } // bendRuntime "directo-roll" // lib.optionalAttrs production {
+          EnvironmentFile = [ backendEnvFile ];
+        };
+      };
+    })
 
     (lib.mkIf development {
       networking.hosts."127.0.0.1" = [ cfg.serverName ];
@@ -331,15 +441,6 @@ in {
       security.acme = {
         acceptTerms = true;
         defaults.email = cfg.acmeEmail;
-      };
-
-      # The backend runs as DynamicUser and cannot read a 0400 root-owned
-      # secret directly; systemd hands it a private copy.
-      systemd.services.directo-backend.environment.DIRECTO_ADMIN_PASSWORD_HASH_FILE =
-        "/run/credentials/directo-backend.service/admin-hash";
-
-      systemd.services.directo-backend.serviceConfig = hardening // {
-        LoadCredential = [ "admin-hash:${adminHashFile}" ];
       };
 
       systemd.services.directo-migrate.serviceConfig = hardening;

@@ -133,9 +133,9 @@ case_ "a failing script after a good one (all rolled back)" "$d"
 
 # 6. On a new database: some scripts, then more with a changed one among them
 fresh
-d1=$(dir_ part1 sh -c 'rm V002__seed_products.sql V004__slugs_images.sql V005__contact_messages.sql V006__stripe.sql V007__prune.sql')
+d1=$(dir_ part1 sh -c 'rm V002__seed_products.sql V004__slugs_images.sql V005__contact_messages.sql V006__stripe.sql')
 case_ "a new database, V001 and V003 only" "$d1"
-d2=$(dir_ part2 sh -c 'rm V004__slugs_images.sql V005__contact_messages.sql V006__stripe.sql V007__prune.sql; echo "-- changed" >> V003__users.sql')
+d2=$(dir_ part2 sh -c 'rm V004__slugs_images.sql V005__contact_messages.sql V006__stripe.sql; echo "-- changed" >> V003__users.sql')
 case_ "then V002 new, V003 changed: V002 kept, the run stops at V003" "$d2"
 
 # 7. An empty directory; a missing one

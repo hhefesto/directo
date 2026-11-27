@@ -91,7 +91,7 @@
           # (../../bend-frp/, ../../bend-NAME/). The checks see the tests and
           # probes too; the builds do not (a test or a README changed rebuilds
           # nothing).
-          checkFiles = lib.fileset.unions [ ./server ./shared ./web ./backend/migrations ];
+          checkFiles = lib.fileset.unions [ ./server ./shared ./web ./backend/migrations ./backend/held ];
           tests = lib.fileset.unions [
             ./server/test ./server/probe ./shared/probe ./web/test ./web/probe
             (lib.fileset.fileFilter (f: f.hasExt "md") ./.)
@@ -134,6 +134,54 @@
               wrapProgram "$out/bin/$b" --prefix PATH : ${shims}
             done
             cp ../backend/migrations/*.sql "$out/share/directo/migrations/"
+            # the contracts this release holds back, announced for the next
+            # one (backend/held/README.md; Deploy.bend's Gate.judge)
+            mkdir -p "$out/share/directo/held"
+            cp ../backend/held/*.sql "$out/share/directo/held/"
+          '';
+
+          # directo-roll (server/Roll.bend): the deploy of two instances, one
+          # at a time, behind the migrations gate (ports.backendB). It runs
+          # systemctl, curl and coreutils, from its unit's PATH.
+          roll = inBend "roll" [ pkgs.clang ] ''
+            cd server
+            bend Roll.bend -o directo-roll 2>&1 | tee build.log
+            ! grep -q 'SOME PROOFS FAIL' build.log
+            install -Dm755 directo-roll "$out/bin/directo-roll"
+          '';
+
+          # directo-load (server/test/Load.bend): the rehearsal's traffic
+          load = inBendOf checkSrc "load" [ pkgs.clang pkgs.makeBinaryWrapper ] ''
+            cd server/test
+            bend Load.bend -o directo-load 2>&1 | tee build.log
+            ! grep -q 'SOME PROOFS FAIL' build.log
+            install -Dm755 directo-load "$out/bin/directo-load"
+            wrapProgram "$out/bin/directo-load" --prefix PATH : ${lib.makeBinPath [ pkgs.curl ]}
+          '';
+
+          # The rehearsal's releases: v1 is this one; v2 adds a column (an
+          # expansion); v3bad drops one nobody announced (a contract: the gate
+          # must refuse it); v3 runs V007, which v1 and v2 hold back and so
+          # announce. Each copies the one before, its programs included: the
+          # bundles differ in their migrations only.
+          bundleAfter = name: script: pkgs.runCommand "directo-backend-bundle-${name}" { } ''
+            cp -r ${backendBundle} "$out"
+            chmod -R u+w "$out"
+            cd "$out/share/directo/migrations"
+            ${script}
+          '';
+          v2Sql = pkgs.writeText "V008__rehearsal.sql" ''
+            -- the rehearsal: a column added, nullable (an expansion)
+            ALTER TABLE products ADD COLUMN rehearsal TEXT;
+          '';
+          bundleV2 = bundleAfter "v2" "cp ${v2Sql} V008__rehearsal.sql";
+          bundleV3bad = bundleAfter "v3bad" ''
+            cp ${v2Sql} V008__rehearsal.sql
+            echo 'ALTER TABLE contact_messages DROP COLUMN phone;' > V009__unannounced.sql
+          '';
+          bundleV3 = bundleAfter "v3" ''
+            cp ${v2Sql} V008__rehearsal.sql
+            cp ${./backend/held/V007__prune.sql} V007__prune.sql
           '';
 
           # The pages on bend-frp (web/build.sh: the storefront at /, the admin
@@ -174,6 +222,8 @@
           packages.website                = website;
           packages.default                = website;
           packages.bend                   = bend;
+          packages.directo-roll           = roll;
+          packages.directo-load           = load;
 
           # The Haskell halves, kept to compare against
           packages.directo-frontend               = directoFrontendJs;
@@ -227,7 +277,7 @@
             # PROOF.bend: `proofs`.)
             modules = inBendCheck "modules" ''
               touch "$out"
-              for f in server/{Aeson,Api,Auth,Conn,Db,Http,Md5,OAuth,Pay,Pg,PROOF,Req,Util}.bend shared/{Int,Types}.bend \
+              for f in server/{Aeson,Api,Auth,Conn,Db,Deploy,Http,Md5,OAuth,Pay,Pg,PROOF,Req,Roll,Util}.bend shared/{Int,Types}.bend \
                        web/{Admin,AdminGen,AdminState,AdminTypes,AdminView,Client,ClientGen,ClientNav,ClientState,ClientTypes,ClientView,Common,Gen}.bend; do
                 echo "== $f" | tee -a "$out"
                 (cd "$(dirname "$f")" && bend "$(basename "$f")" --check-only) 2>&1 | grep -v '^Hint' | tee log
@@ -251,6 +301,125 @@
               grep -q 'ALL PROOFS CHECK' "$out"
               ! grep -q 'SOME PROOFS FAIL' "$out"
             '';
+
+            # the laws of a deploy that keeps the site up (server/DEPLOY.bend),
+            # rechecked by BendTT's kernel
+            deploy-proofs = inBendCheck "deploy-proofs" ''
+              (cd server && bend DEPLOY_PROOF.bend --verdict) 2>&1 | grep -v '^Hint' | tee "$out"
+              grep -qx 'ALL PROOFS CHECK' "$out"
+            '';
+
+            # each mistake server/test/deploy-mutants.sh makes in Deploy.bend
+            # is caught by a law
+            deploy-mutants = inBendOf checkSrc "check-deploy-mutants" [ pkgs.clang lean4 pkgs.perl ] ''
+              bash server/test/deploy-mutants.sh > "$out" 2>&1 || { cat "$out"; exit 1; }
+              cat "$out"
+            '';
+
+            # The rehearsal: a VM with PostgreSQL, nginx and two instances
+            # (development mode), deploys v1 -> v2 -> v3bad -> v3 by switching
+            # to each, under a GET of /api/products every 50 ms; every answer
+            # must be 200, v3bad must be refused with v2 serving, and v3 must
+            # drop V007's columns. The driver's script is Python (NixOS's test
+            # driver has no other); what it checks is in Roll.bend and the
+            # unit's journal.
+            rehearsal = pkgs.testers.runNixOSTest {
+              name = "directo-rehearsal";
+              nodes.machine = { lib, ... }: {
+                imports = [ self.nixosModules.default ];
+                services.directo.profile = {
+                  enable = true;
+                  mode = "development";
+                  serverName = "localhost";
+                  ports = { nginx = 80; backend = 3002; backendB = 3012; };
+                };
+                environment.systemPackages = [ load pkgs.curl ];
+                virtualisation.memorySize = 2048;
+                virtualisation.cores = 2;
+                specialisation = lib.mapAttrs (n: b: {
+                  configuration.services.directo.profile.packages.backend = lib.mkForce b;
+                }) { v2 = bundleV2; v3bad = bundleV3bad; v3 = bundleV3; };
+              };
+              testScript = ''
+                def deploy(spec, ok):
+                    log = "/tmp/load-%s.log" % spec
+                    machine.succeed("systemd-run --unit=load-%s -p StandardOutput=file:%s directo-load http://127.0.0.1/api/products 50 100000" % (spec, log))
+                    machine.wait_until_succeeds("[ $(wc -l < %s) -ge 20 ]" % log, timeout=300)
+                    switch = "/run/booted-system/specialisation/%s/bin/switch-to-configuration test" % spec
+                    if ok:
+                        machine.succeed(switch)
+                    else:
+                        machine.fail(switch)
+                    n = int(machine.succeed("wc -l < %s" % log))
+                    machine.wait_until_succeeds("[ $(wc -l < %s) -ge %d ]" % (log, n + 20), timeout=300)
+                    machine.succeed("systemctl stop load-%s" % spec)
+                    print(machine.succeed("journalctl -u directo-roll -o cat --no-pager | tail -30"))
+                    print(machine.succeed("echo nginx: $(journalctl -u nginx -o cat | grep -c 'no live upstreams' || true) no live upstreams, $(journalctl -u nginx -o cat | grep -c 'prematurely closed' || true) dropped mid-request, passed on"))
+                    print(machine.succeed("echo %s: $(wc -l < %s) requests, $(grep -vcx 200 %s || true) not 200; sort %s | uniq -c" % (spec, log, log, log)))
+                    machine.succeed("! grep -vqx 200 %s" % log)
+
+                machine.wait_for_unit("directo-roll.service", timeout=900)
+                machine.succeed("curl -sf http://127.0.0.1/api/products > /dev/null")
+                machine.succeed("curl -sf http://127.0.0.1:3002/api/products > /dev/null")
+                machine.succeed("curl -sf http://127.0.0.1:3012/api/products > /dev/null")
+
+                deploy("v2", True)
+                machine.succeed("grep -q v2 /var/lib/directo-roll/bundle")
+                machine.succeed("psql -h 127.0.0.1 -U directo directo -tAc \"select 1 from information_schema.columns where table_name='products' and column_name='rehearsal'\" | grep -qx 1")
+
+                deploy("v3bad", False)
+                machine.succeed("journalctl -u directo-roll -o cat | grep -q 'refused: V009__unannounced.sql'")
+                machine.succeed("grep -q v2 /var/lib/directo-roll/bundle")
+                machine.succeed("psql -h 127.0.0.1 -U directo directo -tAc \"select count(*) from information_schema.columns where table_name='contact_messages' and column_name='phone'\" | grep -qx 1")
+
+                deploy("v3", True)
+                machine.succeed("grep -q v3 /var/lib/directo-roll/bundle")
+                machine.succeed("psql -h 127.0.0.1 -U directo directo -tAc \"select count(*) from information_schema.columns where (table_name, column_name) in (('products','description'), ('users','picture'))\" | grep -qx 0")
+              '';
+            };
+
+            # The first deploy, as production will take it: from one instance
+            # of the Haskell backend (no directo-roll, the switch restarting
+            # it) to two of the Bend one, under the same traffic; every answer
+            # must be 200.
+            rehearsal-first = pkgs.testers.runNixOSTest {
+              name = "directo-rehearsal-first";
+              nodes.machine = { lib, ... }: {
+                imports = [ self.nixosModules.default ];
+                services.directo.profile = {
+                  enable = true;
+                  mode = "development";
+                  serverName = "localhost";
+                  ports = { nginx = 80; backend = 3002; };
+                  packages.backend = backendBundleHaskell;
+                };
+                environment.systemPackages = [ load pkgs.curl ];
+                virtualisation.memorySize = 2048;
+                virtualisation.cores = 2;
+                specialisation.two.configuration.services.directo.profile = {
+                  ports.backendB = 3012;
+                  packages.backend = lib.mkForce backendBundle;
+                };
+              };
+              testScript = ''
+                lf = "/tmp/load-two.log"
+                machine.wait_for_unit("directo-backend.service", timeout=900)
+                machine.wait_until_succeeds("curl -sf http://127.0.0.1/api/products > /dev/null", timeout=300)
+                machine.succeed("systemd-run --unit=load-two -p StandardOutput=file:%s directo-load http://127.0.0.1/api/products 50 100000" % lf)
+                machine.wait_until_succeeds("[ $(wc -l < %s) -ge 20 ]" % lf, timeout=300)
+                machine.succeed("/run/booted-system/specialisation/two/bin/switch-to-configuration test")
+                n = int(machine.succeed("wc -l < %s" % lf))
+                machine.wait_until_succeeds("[ $(wc -l < %s) -ge %d ]" % (lf, n + 20), timeout=300)
+                machine.succeed("systemctl stop load-two")
+                print(machine.succeed("journalctl -u directo-roll -o cat --no-pager | tail -30"))
+                print(machine.succeed("echo nginx: $(journalctl -u nginx -o cat | grep -c 'no live upstreams' || true) no live upstreams, $(journalctl -u nginx -o cat | grep -c 'prematurely closed' || true) dropped mid-request, passed on"))
+                print(machine.succeed("echo two: $(wc -l < %s) requests, $(grep -vcx 200 %s || true) not 200; sort %s | uniq -c" % (lf, lf, lf)))
+                machine.succeed("! grep -vqx 200 %s" % lf)
+                machine.succeed("grep -q directo-backend-bundle /var/lib/directo-roll/bundle")
+                machine.succeed("readlink -f /proc/$(systemctl show -p MainPID --value directo-backend)/exe | grep -q '/nix/store/[^/]*-directo-backend-bundle/'")
+                machine.succeed("readlink -f /proc/$(systemctl show -p MainPID --value directo-backend-b)/exe | grep -q '/nix/store/[^/]*-directo-backend-bundle/'")
+              '';
+            };
 
             # the laws catch each mistake server/test/mutants.sh makes
             mutants = inBendCheck "mutants" ''
