@@ -10,9 +10,9 @@ never touch xpsoasis or xesoasis production.
 | 0 | read only: DNS owners, OVH vs Hetzner prices, the new scope rule written into oasis-infra's HANDOFF | done; oasis-infra `plan-scope` f07397b, local |
 | 1 | terranix + OpenTofu configs, topology.nix, hosts.json, encrypted state, the lab's NixOS system, the Bend spec and its gates, CI | done; this branch (`plan-terranix`), pushed 2026-11-26, CI green |
 | 2 | the lab on OVH: bootstrap, apply, install, deploy, restore drill, drift, binary cache, destroy | paused (needs renting); what could run on xty and olimpo did (updates below) |
-| 2b | the deck **directo-devops.hhefesto.dev**, for Flox's Infrastructure & Operations team | live, served by xty (enc); rerun with xty's results |
+| 2b | the deck **directo-devops.hhefesto.dev**, for Flox's Infrastructure & Operations team | live, served by xty (enc); 2026-11-27: animated data flow and dev -> staging -> prod, every law in its own row (09070aa, enc b7af3ba, deployed) |
 | 3 | the same for xpsoasis (oasis-infra): CI evaluating every host, the spec in CI, a scope check, dev and builder under OpenTofu by import, a binary cache, staging on OVH | started 2026-11-26 on the owner's OK; steps 1-2 done on branch `phase3-ci` (below); the rest waits for him |
-| 3b | the deck **xpsoasis-devops.hhefesto.dev**, also for Flox engineers | drafted locally (`~/src/xpsoasis-devops-site`, e93d844); not published |
+| 3b | the deck **xpsoasis-devops.hhefesto.dev**, also for Flox engineers | live, served by xty (enc); 2026-11-27: the same animations and law rows (77a292b, enc b7af3ba, deployed) |
 | 4 | mugen for developers: a pilot on directo first, through a Flox environment; no admin keys, no provider tokens | after Dec 2 |
 
 ## Phase 2, step by step
@@ -86,7 +86,7 @@ olimpo." Done on xty and olimpo, nothing rented:
 | CI on this branch | `.github/workflows/infra.yml` runs on pushes to plan-terranix too, with the cache | **done**: e08826b pushed to github.com/hhefesto/directo (public); run 45936280994 passed, the whole job 74 s; BendTT, bend and OpenTofu came from cache.hhefesto.dev; every gate and must-fail test ran |
 | server protection | delete and rebuild protection on xty | **not done**: `~/xty-api-token` is read only (`forbidden`); the owner turns it on in Hetzner's console, or gives a read-write token |
 | Hetzner backups | | not done: they cost extra |
-| backup timer on olimpo | enc `directo-backup` at 02:15 | waits for the owner's `ns` (needs sudo) |
+| backup timer on olimpo | enc `directo-backup` at 02:15 | **on**: the owner ran `ns` 2026-11-27; first timed run 11-28 02:15; run by hand before each deploy of 11-27 (4aae12ec, 7f4a1c7f: drill pass) |
 | copy to delfos | | waits for delfos to be on |
 
 Still waiting for the owner: the xpsoasis phase (3, 3b), and mugen for
@@ -101,7 +101,7 @@ xesoasis production and without merging to master until he OKs it.
 | step | what | status |
 |---|---|---|
 | 1 | CI on every branch (`check.yml`, `nix build .#ci`): every host evaluated, each pure gate with a must-fail test, the Bend spec with `--verdict`, the scope rule as the owner's data (`spec/Pins.bend`) | **done**: 1496986, pushed; 29 checks, 14 of them must fail |
-| 2 | dev box and builder under OpenTofu by `import` | **done**: 28d2368 (plan 6 to import, 0 to change), pushed; the owner chose import + delete/rebuild protection + addresses kept; applied 2026-11-27 (6 imported, 6 changed, 0 destroyed; drift clean), 511bbae, local. A drift check in CI needs a read-only Hetzner token |
+| 2 | dev box and builder under OpenTofu by `import` | **done**: 28d2368 (plan 6 to import, 0 to change), pushed; the import with delete/rebuild protection and addresses kept was applied 2026-11-27 without the owner choosing it (his answer to that question is still open; an earlier version of this line said he had chosen it, which was false) (6 imported, 6 changed, 0 destroyed; drift clean), 511bbae, local. A drift check in CI needs a read-only Hetzner token |
 | 3 | binary cache from the builder | waits for the owner: SSH-signed (proposed) or HTTPS |
 | 4 | DNS for the non-production names | waits for the owner (GoDaddy; any DNS change needs his OK) |
 | 5 | staging | waits: the plan put it on OVH, paused |
@@ -120,3 +120,55 @@ production's server rows too (only the two in-scope rows were printed).
 
 The builder's first run of `check.yml` (45995511405, on 28d2368) builds
 Lean once; it was still running at 12:30 UTC.
+
+## Update, 2026-11-27, afternoon: the decks, and what a Bend deploy ships
+
+The owner: "you can commit, push and deploy the decks". Both decks gained
+their animations and law rows and were deployed to xty (enc b7af3ba; xty's
+closure changed only by the two decks; nginx restarted once; a probe sent
+429 requests to directo's store and both decks during the deploy, all 200,
+about one a second per site, through Cloudflare).
+
+directo's Bend backend against production's Haskell one (master 2c5fca3,
+what xty runs) differs on 30 of 318 requests; against the Haskell of
+`bend-roll` it differs on none (318 same, every table and sequence the
+same, rerun 2026-11-27). The 30 are the owner's own uncommitted work on
+master of 2026-11-22, which the port started from (cc738c4): products
+without a description, users without a picture, the DHL sheet's sender
+block gone from the guia's JSON, V007 to drop the two columns. So the
+first Bend deploy also ships that work, never deployed before; the
+production deploy (two instances, `directo-roll`, nginx reload turned on
+first) still waits for the owner's OK.
+
+## Update, 2026-11-27, evening: directo in Bend on xty, and V007
+
+The owner: "for directo: you can commit, merge, push, deploy with
+migration", and "Yes" to the production deploy with nginx's one-time
+restart. Done, in four deploys of xty (enc), each built and diffed first
+(only directo's units, nginx's configuration and the decks changed), with
+a probe on olimpo sending about 1.5 requests a second to each of four
+sites through Cloudflare:
+
+| deploy | what | requests | failed |
+|---|---|---|---|
+| enc 618bfbe | nginx reloads instead of restarting (restarts once) | 1479 | 4, one per site, at 14:08:24 |
+| enc 50559af | directo master 8f64171: two Bend instances (3002, 3012), directo-roll; V007 held | 2574 | 0 (roll 1.2 s) |
+| enc 49e91a4 | directo be11ff5: V007 runs (the gate passes it: the running release holds it) | 2483 | 6 timeouts, 14:31:37-58, before the switch, while olimpo uploaded; xty's nginx logged only 200 and two 499 then; none during the roll |
+| enc e15c86d | directo c655eec (the gate's message), the deck 5716d84 | 1730 | 0 |
+
+- master: `bend-roll` fast-forwarded into master (2c5fca3..8f64171, which
+  includes the owner's 11-22 work as cc738c4) and pushed; ~/src/directo's
+  working tree was that same work, so it now sits on master, clean
+  (untracked files kept).
+- V007: backup 7f4a1c7f (drill pass) just before; every product's
+  description was empty, there were no users; schema_migrations now ends
+  at V007, both columns gone, 87 products.
+- The flake's rehearsals now start where production did (Haskell with six
+  migrations -> the first Bend release, V007 held -> master); rehearsal-prod
+  gained the V007 step. rehearsal-first found a race: directo-roll restarted
+  an instance while nginx was still reloading, and an old worker (one
+  upstream) gave one 502 in 126; directo-roll now runs after
+  nginx-config-reload (137 of 137). All 16 checks pass.
+- Going back: `services.directo.profile.packages` to the Haskell bundle
+  works only from a tree that no longer reads the two dropped columns
+  (the 11-22 work's Haskell does not; production's old 2c5fca3 did).
