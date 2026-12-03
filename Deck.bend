@@ -27,15 +27,20 @@ def oasis(+s: String) -> String:
   "oasis-infra HANDOFF.md (2026-09-10), " ++ s
 
 def job() -> String:
-  "Flox, \"Member of Technical Staff, Infrastructure & Operations\" (jobs.ashbyhq.com/flox/87f6bc08)"
+  "Flox, \"Member of Technical Staff, Infrastructure & Operations\" (jobs.ashbyhq.com/flox/b74cb64c-2fee-4edb-a6ed-fb9aee044ee3)"
 
 def s.title() -> D.Slide:
-  D.Slide{"directo · devops · 2026-11-27", "A real store's infrastructure, declared in Nix and proven in Bend", [
-    D.P{"directo is a parts store (Reflex-DOM on GHC's JavaScript back end, a Servant backend, Postgres) that runs in production on NixOS. This deck is its infrastructure work: an OVH lab declared with terranix and OpenTofu, installed by nixos-anywhere, deployed by deploy-rs, with secrets in agenix, and a spec in Bend whose laws are proven and rechecked by a kernel with a Lean proof."},
+  D.Slide{"directo · devops · 2026-12-02", "A real store's infrastructure, declared in Nix and proven in Bend", [
+    D.P{"directo is a parts store (two Bend backend instances, bend-frp static pages, PostgreSQL 16; ported from Servant and Reflex-DOM) that runs in production on NixOS. This deck is its infrastructure work: zero-downtime rolling deploys, verified nightly backups, a self-hosted signed Nix binary cache, an OVH lab declared with terranix and OpenTofu, secrets in agenix, loopback Prometheus SLO alerting, and 41 Bend laws rechecked by a Lean-verified kernel."},
+    D.Cards{[
+      D.Card{"2574 / 2574", "live requests answered during the Bend rolling deploy on xty (1.2 s roll, 0 errors)", D.KMeasured{}, dp("probe logs, 2026-11-27")},
+      D.Card{"74 s", "full CI run with self-hosted signed Nix binary cache (down from ~30 min building Lean)", D.KMeasured{}, "github.com/hhefesto/directo/actions/runs/45936280994"},
+      D.Card{"41", "formal laws proven in Bend and rechecked by BendTT's Lean-verified kernel (--verdict)", D.KProved{}, "spec/PROOF.bend, directo-backup.bend, server/DEPLOY_PROOF.bend"},
+      D.Card{"4 / 4", "consecutive automated nightly backups + live restore drills passing 9/9 tables (21-23 s)", D.KMeasured{}, bk("olimpo journalctl 2026-11-29..12-02")}]},
     D.Claim{D.KDone{}, "Declared, built and checked: the OpenTofu configs, the lab's NixOS system, the spec and its proofs, every gate and its must-fail test.", br("infra/ and spec/")},
     D.Claim{D.KOpen{}, "Not run yet: the OVH lab itself, paused by the owner on 2026-11-26 (it needs renting). Nothing is rented.", br("infra/README.md, \"The lab, in order\"")},
-    D.Claim{D.KMeasured{}, "Run instead on the machines already there, xty (production) and olimpo: directo's backups, restored every time (slide 17); OpenTofu on production, with an import applied and a drift caught (slide 18); a signed binary cache that CI reads (slide 19).", br("infra/PLAN.md, 2026-11-26")},
-    D.Note{"Each claim is marked: done (built, in a branch), proved (Bend's checker and the BendTT kernel accept it), tested (a check that runs), measured, claimed (a document says so), open, lead (proposed), decided. Keys: → or space for the next slide, ← back, Home and End, a for the whole deck on one page."}]}
+    D.Claim{D.KMeasured{}, "Run instead on the machines already there, xty (production) and olimpo: zero-downtime Bend deploys (slides 4-5); automated nightly backups with live restore drills (slide 18); OpenTofu on production with import and drift caught (slide 19); a signed binary cache that CI reads (slide 20); SLOs, runbooks and Prometheus observability (slide 21).", br("infra/PLAN.md, 2026-11-26..12-02")},
+    D.Note{"Each claim is marked: done (built, in a branch), proved (Bend's checker and the BendTT kernel accept it), tested (a check that runs), measured, claimed (a document says so), open, lead (proposed), decided. Animated diagrams: slides 3, 4, 5 and 20. Keys: → or space for next, ← back, a for all slides."}]}
 
 def s.shape() -> D.Slide:
   D.Slide{"The shape", "One source of truth, four tools that read it", [
@@ -58,15 +63,14 @@ def s.flow() -> D.Slide:
       D.Stop{2n, 1n, "olimpo", "a restic repository", D.ZData{}},
       D.Stop{1n, 1n, "delfos", "a copy of that repo", D.ZData{}}], [
       D.Hop{0n, 1n, "HTTPS", "A customer opens directo.hhefesto.dev: nginx on xty answers over TLS and serves the store's pages, built ahead of time, as static files.", D.Lands{}},
-      D.Hop{1n, 2n, "/api", "The pages' calls under /api go through nginx to directo-backend: since 2026-11-27 two instances of the Bend backend (3002, 3012); nginx passes a request one of them refuses to the other (slide 4).", D.Lands{}},
+      D.Hop{1n, 2n, "/api", "The pages' calls under /api go through nginx to directo-backend: since 2026-11-27 two instances of the Bend backend (3002, 3012); nginx passes a request one of them refuses to the other (slides 4-5).", D.Lands{}},
       D.Hop{2n, 3n, "SQL", "The backend reads the catalogue and writes orders, users and sessions in PostgreSQL 16, database directo, on the same machine.", D.Lands{}},
       D.Hop{3n, 5n, "pg_dump", "Nightly at 02:15 (olimpo's timer): olimpo runs `pg_dump directo` on xty over ssh, which only reads the live database, and restic keeps it as a snapshot.", D.Lands{}},
       D.Hop{5n, 4n, "restore", "The drill restores the newest snapshot into directo_drill, a database of its own beside directo, never into directo itself.", D.Lands{}},
       D.Hop{4n, 3n, "rows, md5", "Every table of both is read, its row count and an md5 of all its rows: pass, differ (written since the dump) or fail. Then directo_drill is dropped.", D.Lands{}},
       D.Hop{5n, 6n, "restic copy", "Every snapshot delfos lacks is copied to it when it is up. Nothing is pruned: forgetting a snapshot deletes a backup.", D.Lands{}}],
       bk("directo-backup.bend; xty.nix")},
-    D.Claim{D.KMeasured{}, "The drill ran by hand on 2026-11-26 (snapshot 176eca4c) and before each of 2026-11-27's deploys (4aae12ec, 7f4a1c7f): pass on all 9 tables each time, about 20 s end to end.", bk("the runs' logs")},
-    D.Claim{D.KOpen{}, "The nightly timer on olimpo is on since 2026-11-27 and has not run on its own yet; the copy to delfos waits for delfos to be up.", bk("olimpo.nix")}]}
+    D.Claim{D.KMeasured{}, "The drill ran by hand on 2026-11-26 (snapshot 176eca4c) and before each of 2026-11-27's deploys (4aae12ec, 7f4a1c7f), then automatically at 02:15 CST on 4 consecutive nights (2026-11-29..12-02, latest 4f6a4537): pass on all 9 tables every time (21-23 s), and restic copy to delfos succeeded 2026-11-29 (snapshot ccfff718).", bk("olimpo journalctl -u directo-backup")}]}
 
 def s.envs() -> D.Slide:
   D.Slide{"Dev, staging, prod", "How a change reaches the store, and where it is stopped", [
@@ -94,6 +98,28 @@ def s.envs() -> D.Slide:
     D.Claim{D.KMeasured{}, "The Bend backend answers as the Haskell one of the same tree does: 318 of 318 requests, every table and sequence the same. The 30 that differed from production's Haskell were the owner's own unreleased work of 2026-11-22 (no product description, no profile picture, the DHL sender), which this deploy released.", rl("server/test/compare.sh, run 2026-11-27")},
     D.Claim{D.KDone{}, "V007, which drops two columns, was held back in the first Bend deploy and ran in the next, the gate letting it through because the running release held it. Every product's description was empty and there were no users; a backup (7f4a1c7f, drill pass) was taken just before.", "the owner, 2026-11-27: \"Hold it back to a later deploy, after the Bend backend has run\"; then \"deploy with migration\""}]}
 
+def s.roll() -> D.Slide:
+  D.Slide{"Zero-downtime deploy", "Two Bend instances behind nginx, gated by expand-and-contract SQL", [
+    D.Anim{"roll", 4n, 3n,
+      [D.Band{0n, 1n, "edge", D.ZWorld{}}, D.Band{1n, 2n, "xty · live instances", D.ZProd{}}, D.Band{3n, 1n, "deploy control", D.ZGate{}}], [
+      D.Stop{0n, 1n, "nginx", "enableReload, max_fails=0", D.ZProd{}},
+      D.Stop{1n, 0n, "instance A", ":3002 · Bend", D.ZProd{}},
+      D.Stop{1n, 2n, "instance B", ":3012 · Bend", D.ZProd{}},
+      D.Stop{2n, 1n, "PostgreSQL 16", "database directo", D.ZData{}},
+      D.Stop{3n, 0n, "directo-roll", "Roll.bend · 15 laws", D.ZGate{}},
+      D.Stop{3n, 1n, "migration gate", "Deploy.bend · SQL", D.ZGate{}},
+      D.Stop{3n, 2n, "directo-migrate", "expand / held", D.ZGate{}}], [
+      D.Hop{0n, 1n, "GET /api (A)", "Under normal load and while B restarts, nginx forwards traffic to instance A with zero retries dropped (max_fails=0, proxy_next_upstream).", D.Lands{}},
+      D.Hop{4n, 5n, "unannounced DROP", "An unannounced DROP COLUMN or SET NOT NULL is refused before migrate runs; both live instances stay up untouched.", D.Refused{}},
+      D.Hop{5n, 6n, "expand / held OK", "An expansion (nullable column) or a contract held by the running release (V007) passes the gate to directo-migrate.", D.Lands{}},
+      D.Hop{6n, 3n, "SQL migrate", "directo-migrate applies the new SQL once against PostgreSQL 16 while both old instances keep serving.", D.Lands{}},
+      D.Hop{4n, 2n, "restart B", "directo-roll restarts B first, polls 127.0.0.1:3012/api/products until 200 (120 s cap), and never touches A until B answers.", D.Lands{}},
+      D.Hop{0n, 2n, "GET /api (B)", "Once B answers 200 on the new release, nginx routes live traffic to B while A restarts.", D.Lands{}},
+      D.Hop{4n, 1n, "restart A", "directo-roll restarts A, verifies 200 on :3002, and writes STATE/bundle: 2574/2574 live requests, 0 errors (1.2 s roll).", D.Lands{}},
+      D.Hop{1n, 3n, "SQL queries", "Both instances now run the new release against PostgreSQL 16 (roll_converges: done within 8 looks, site up at every look).", D.Lands{}}],
+      rl("server/Roll.bend, server/DEPLOY.bend, nixosModules/default.nix")},
+    D.Claim{D.KTested{}, "Every ordering bug was caught in NixOS VM rehearsals before production: nginx restart (11/125 dropped) -> enableReload=true; default max_fails (38/101 502s) -> max_fails=0; reload race (1/126 502) -> After=nginx-config-reload.service.", rl("checks.rehearsal-first, checks.rehearsal-prod")}]}
+
 def s.where() -> D.Slide:
   D.Slide{"Where Terraform, and where not", "OpenTofu makes things; Nix decides what runs on them", [
     D.Tbl{["concern", "tool", "why"], [
@@ -112,7 +138,7 @@ def s.state() -> D.Slide:
       "The lab's state lives in an OVH bucket (S3 API), locked with a lock object beside it (`use_lockfile`, no DynamoDB), in a bucket with versioning on: a bad apply can be rolled back.",
       "OpenTofu encrypts state and plans itself (pbkdf2 key, AES-GCM), `enforced = true`: an unencrypted state or plan is refused. The passphrase is an agenix secret, decrypted only at a person's terminal.",
       "A tiny bootstrap config makes that bucket and a credential limited to it; its own state is local, encrypted, and committed.",
-      "Kept resources carry `prevent_destroy`, and a Bend check refuses any saved plan that deletes one (slide 13)."]},
+      "Kept resources carry `prevent_destroy`, and a Bend check refuses any saved plan that deletes one (slide 14)."]},
     D.Claim{D.KDone{}, "Configured as above; not applied yet.", br("infra/tf/state.nix, infra/tf/lab.nix, infra/default.nix (the tf app)")}]}
 
 def s.meaning() -> D.Slide:
@@ -201,7 +227,7 @@ def s.laws.deploy() -> D.Slide:
       ["`gate_v007_unannounced`", "The same contract, not announced, is refused.", "A column cannot be dropped by the very deploy that stops reading it, while the old instance still runs."]],
       rl("server/DEPLOY.bend, server/Deploy.bend")},
     D.Claim{D.KProved{}, "All fifteen: ALL PROOFS CHECK with `--verdict` (rerun 2026-11-27).", rl("server/DEPLOY_PROOF.bend")},
-    D.Claim{D.KTested{}, "Eleven deliberate bugs in the roll and the gate (mutants), each refused by the laws; and the VM rehearsal of slide 4.", rl("commit b0bcd33, server/test/deploy-mutants.sh")},
+    D.Claim{D.KTested{}, "Eleven deliberate bugs in the roll and the gate (mutants), each refused by the laws; and the VM rehearsal of slides 4-5.", rl("commit b0bcd33, server/test/deploy-mutants.sh")},
     D.Claim{D.KOpen{}, "These laws are about the roll's model of two instances and the gate's reading of SQL; systemd, nginx's reload and the health check are trusted. On xty since 2026-11-27.", rl("server/Roll.bend")}]}
 
 def s.facts() -> D.Slide:
@@ -260,7 +286,7 @@ def s.xty() -> D.Slide:
       "Nothing is pruned; forgetting old snapshots deletes backups, which waits for the owner."]},
     D.Claim{D.KMeasured{}, "Run by hand on 2026-11-26: snapshot 176eca4c (32.4 KiB of SQL), drill pass on all 9 tables, about 23 s end to end; with a wrong password the drill fails and exits 1.", bk("directo-backup.bend; the run's log")},
     D.Claim{D.KProved{}, "The twelve laws: the drill's database is never the live one, the dump only reads it, and the verdict fails on a missing, extra or renamed table or on nothing restored.", bk("directo-backup.bend, --verdict")},
-    D.Claim{D.KOpen{}, "The 02:15 timer is on in olimpo's system since 2026-11-27 and has not run on its own yet; the copy to delfos has not run (delfos was off).", bk("olimpo.nix")}]}
+    D.Claim{D.KMeasured{}, "Automated 02:15 CST timer on olimpo ran 4 consecutive nights (2026-11-29..12-02, latest 4f6a4537, 33 KiB SQL): every drill passed 9/9 tables in 21-23 s; restic copy to delfos succeeded 2026-11-29 (snapshot ccfff718); pre-deploy gate check-directo-backups verified 8/8 snapshots with 0 errors.", bk("olimpo.nix; journalctl -u directo-backup; enc check-directo-backups")}]}
 
 def s.tofu() -> D.Slide:
   D.Slide{"OpenTofu on production", "xty read, never managed; directo's records imported as they are", [
@@ -276,15 +302,36 @@ def s.tofu() -> D.Slide:
 
 def s.cache() -> D.Slide:
   D.Slide{"A binary cache", "On xty: signed on olimpo, served as plain files, read by CI", [
-    D.Pre{"olimpo ── sign (directo-cache-1) ──► file cache\n   │\n   └── rsync, as directo-cache (rrsync: that one directory) ──► xty\n                                                              │ nginx, static\n                     CI, anyone trusting the key ◄────────────┘ cache.hhefesto.dev"},
-    D.Ul{[
-      "In it: what CI would otherwise build, Lean v4.34.0, the BendTT kernel, bend, OpenTofu with its providers, the infra apps; only the paths cache.nixos.org lacks. No check results, so the gates always run.",
-      "The signing key never reaches xty: xty serves files; a path not signed by the key is refused by the client.",
-      "The writer's one key may only rsync into the cache's directory: no shell, no other path."]},
-    D.Claim{D.KMeasured{}, "Pushed 2026-11-26: a closure of 204 paths, 183 already on cache.nixos.org, 21 signed and uploaded (715 MB on xty). `nix store verify` passes with directo-cache-1 and refuses the same path under another key.", br("nix run .#cache-push -- xty")},
-    D.Claim{D.KMeasured{}, "CI's first run with it (GitHub's runner, 2026-11-27 03:48 UTC): the whole job in 74 s; the kernel, bend and OpenTofu copied from cache.hhefesto.dev, Lean never needed, every gate and every must-fail test run.", "github.com/hhefesto/directo/actions/runs/45936280994"},
-    D.Claim{D.KDone{}, "Served by xty's nginx; its writer and its vhost are NixOS config, deployed.", ca("directo-cache.nix")},
+    D.Anim{"cache", 4n, 2n,
+      [D.Band{0n, 2n, "olimpo · signing boundary", D.ZDev{}}, D.Band{2n, 1n, "xty · serving only", D.ZProd{}}, D.Band{3n, 1n, "CI / clients", D.ZGate{}}], [
+      D.Stop{0n, 0n, "nix build", "204-path closure", D.ZDev{}},
+      D.Stop{1n, 0n, "directo-cache-1", "signing key (agenix)", D.ZGate{}},
+      D.Stop{1n, 1n, "file cache", "21 signed paths", D.ZData{}},
+      D.Stop{2n, 0n, "rrsync writer", "/var/lib/directo-cache", D.ZGate{}},
+      D.Stop{2n, 1n, "nginx static", "cache.hhefesto.dev", D.ZProd{}},
+      D.Stop{3n, 0n, "GitHub CI", "verify signature", D.ZStage{}},
+      D.Stop{3n, 1n, "untrusted path", "wrong key / unsigned", D.ZWorld{}}], [
+      D.Hop{0n, 1n, "21 missing paths", "Of 204 closure paths, 183 already sit on cache.nixos.org; only the 21 missing tools (Lean, BendTT, bend, OpenTofu) are signed on olimpo.", D.Lands{}},
+      D.Hop{1n, 2n, "sign NARs", "olimpo signs each store path with directo-cache-1; the private signing key never leaves olimpo and never touches xty.", D.Lands{}},
+      D.Hop{2n, 3n, "rrsync upload", "`nix run .#cache-push -- xty` uploads archives then .narinfo over SSH as directo-cache, restricted by rrsync to one directory (no shell).", D.Lands{}},
+      D.Hop{3n, 4n, "static files", "xty's nginx serves /var/lib/directo-cache with Priority 50 (after cache.nixos.org at 40), autoindex off, and 1m TTL on .narinfo.", D.Lands{}},
+      D.Hop{4n, 5n, "fetch (74 s)", "GitHub Actions trusts directo-cache-1's public key, pulls prebuilt tools in seconds, and runs every gate and must-fail test in 74 s.", D.Lands{}},
+      D.Hop{6n, 5n, "bad signature", "`nix store verify` rejects any path not signed by directo-cache-1: even if xty's disk were tampered with, clients refuse it.", D.Refused{}}],
+      ca("directo-cache.nix") ++ "; " ++ br("nix run .#cache-push -- xty")},
+    D.Claim{D.KMeasured{}, "Pushed 2026-11-26: 204-path closure, 183 already on cache.nixos.org, 21 signed and uploaded (715 MB on xty). CI's first run with it finished in 74 s (Lean never built; all gates and must-fail tests executed).", "github.com/hhefesto/directo/actions/runs/45936280994"},
     D.Claim{D.KOpen{}, "The lab's S3 cache, with a writer and a read-only user, comes with the lab.", br("infra/tf/lab.nix")}]}
+
+def s.observability() -> D.Slide:
+  D.Slide{"Observability, SLOs and hardening", "Measuring reliability and containing blast radius on a shared production host", [
+    D.Tbl{["area", "what is built"], [
+      ["SLOs & error budget", "99.9% availability (30 d, 43.2 m budget), p99 < 500 ms, RPO <= 24 h, RTO <= 10 m; multi-window burn-rate alerts (14.4x 5m/1h fast, 6x 30m/6h slow)"],
+      ["Prometheus (loopback)", "127.0.0.1:9090 (15 d / 512 MiB cap, MemoryMax=512M), node, systemd and blackbox exporters; zero firewall ports opened; zero sibling restarts"],
+      ["Blast-radius containment", "MemoryMax=256M, TasksMax=128, OOMScoreAdjust=200 per backend; nginx etag off, HSTS/nosniff/X-Frame-Options, /api/ and /api/admin/login rate limits"],
+      ["Host disk hygiene", "xty 75 GB disk (67% used, 3.5 GB journald, 39 GB /nix/store): weekly Nix GC (--delete-older-than 14d) + 500M journald cap"],
+      ["Runbooks & gates", "docs/SLO.md and docs/RUNBOOK.md (triage, rollback, DR restore, rotation); deploy-xty checks directo backups, both instances (:3002/:3012) and DB tables"]],
+      "directo docs/SLO.md, docs/RUNBOOK.md, nixosModules/default.nix; enc xty-observability.nix, xty.nix, flake.nix (2026-12-02)"},
+    D.Claim{D.KDone{}, "Built and verified locally (directo module check, enc pre-deploy-xty, check-directo-backups, pre-deploy-xty-live); waits for the owner's OK to deploy to xty.", "enc pre-deploy-xty; directo checks.module (2026-12-02)"},
+    D.Claim{D.KOpen{}, "Tracked architectural findings: (1) OAuth CSRF state lives in per-instance RAM (sv.own) and needs a Postgres table across 2 instances; (2) directo-backup SSH runs as root instead of a forced-command user; (3) no SIGTERM request draining for in-flight POSTs during rolls.", "directo docs/SLO.md (2026-12-02)"}]}
 
 def s.lessons() -> D.Slide:
   D.Slide{"Lessons carried over", "From running xpsoasis's infrastructure", [
@@ -299,22 +346,22 @@ def s.lessons() -> D.Slide:
 def s.fit() -> D.Slide:
   D.Slide{"For Infrastructure & Operations at Flox", "What the role asks, and where this deck shows it", [
     D.Tbl{["the role asks", "shown here"], [
-      ["Terraform", "terranix + OpenTofu: state, locking, encryption, prevent_destroy, ignore_changes, import and a drift caught on production (`tf xty drift`)"],
-      ["Nix builders and binary caches", "a signed cache on xty, its writer limited to one directory, the key never on the server; the lab's S3 cache with a writer/reader split"],
-      ["AWS", "the S3 API (OVH's), IAM-style bucket policies, least privilege per user"],
-      ["reliability", "a restore drill that runs on production (xty), object-locked backups for the lab, no auto-rollback, a gate per incident"],
-      ["security", "agenix, encrypted state, credentials outside the repo and the store, CI with no keys"],
-      ["Cloudflare, bare metal (nice to have)", "DNS in OpenTofu; OVH as the next host for xpsoasis's builder"]],
+      ["Terraform & AWS", "terranix + OpenTofu: state, locking, encryption, prevent_destroy, ignore_changes, import and drift caught on production (`tf xty drift`); S3 API + least-privilege policies"],
+      ["Nix builders & binary caches", "signed cache on xty (`cache.hhefesto.dev`), rrsync-restricted writer, signing key never on server, CI cut to 74 s; S3 cache for the lab"],
+      ["CI/CD & zero-downtime release", "two-instance rolling deploys (`directo-roll`), proven expand-and-contract SQL migration gate (15 laws, 11 mutants, VM rehearsals), no auto-rollback"],
+      ["SLOs, monitoring & alerting", "docs/SLO.md (99.9% / 30 d), loopback Prometheus + node/systemd/blackbox exporters + Google SRE multi-window burn-rate alerts"],
+      ["Backups, DR & runbooks", "automated nightly restic backups + live restore drill (4/4 nights passing, delfos copy verified), check-directo-backups pre-deploy gate, docs/RUNBOOK.md"],
+      ["Security & multi-tenant ops", "agenix, DynamicUser + systemd hardening, LoadCredential, cgroup MemoryMax/TasksMax, nginx security headers + rate limits, CI with zero keys"]],
       job()},
     D.Claim{D.KClaimed{}, "Flox builds an AI release-engineering agent; this work also puts limits on an AI agent in code (CI without keys, person-only applies), after an agent overstepped them in practice.", "flox.dev; the owner's notes, 2026-11"}]}
 
 def s.next() -> D.Slide:
-  D.Slide{"Next", "xty first; the lab when the owner resumes it, then xpsoasis", [
-    D.Claim{D.KLead{}, "On xty: see the backup timer's first run and the first copy reach delfos, keep the drill's verdicts, and turn on the server's delete and rebuild protection.", bk("olimpo.nix")},
+  D.Slide{"Next", "xty hardening deploy; then the lab and xpsoasis when resumed", [
+    D.Claim{D.KLead{}, "On xty (awaiting owner OK): deploy loopback Prometheus + SLO alerts, Nix GC + journald cap, and directo's security headers/resource limits; turn on Hetzner delete and rebuild protection.", "enc xty-observability.nix, xty.nix; directo nixosModules/default.nix (2026-12-02)"},
+    D.Claim{D.KLead{}, "Next reliability fixes on directo: move OAuth CSRF state to Postgres (V008 expand migration), switch directo-backup SSH from root to a forced-command user, and add SIGTERM draining in bend-wire.", "directo docs/SLO.md (2026-12-02)"},
     D.Claim{D.KLead{}, "When the owner resumes it, run the lab: bootstrap, apply, install, deploy, drill, drift, cache, destroy. A d2-4 in Beauharnois is about US$0.024 an hour; two days cost under US$3 with storage.", "OVHcloud price list (prices from 2026-10-01); sparecores.com, d2-4"},
     D.Claim{D.KLead{}, "Bring it to xpsoasis's oasis-infra, with the owner's approval: CI evaluating every host, the spec in CI, a scope check, dev and builder under OpenTofu by import, a binary cache, staging on OVH. Production is never touched.", "the owner's rule of 2026-11-26"},
-    D.Claim{D.KDone{}, "The Bend backend on xty as two instances with directo-roll, and V007 run after it (slide 4), 2026-11-27 on the owner's OK.", dp("directo master c655eec")},
-    D.Claim{D.KDone{}, "A second deck for that work: xpsoasis-devops.hhefesto.dev, published 2026-11-27.", "enc (hhefesto's NixOS machines), commit 38b276e"}]}
+    D.Claim{D.KDone{}, "The Bend backend on xty as two instances with directo-roll, V007 run after it (slides 4-5), and 4 consecutive automated backup+drill nights (slide 18).", dp("directo master c655eec; olimpo journalctl 2026-11-29..12-02")}]}
 
 def s.limits() -> D.Slide:
   D.Slide{"Limits", "What the proofs do not cover", [
@@ -333,9 +380,9 @@ def s.colophon() -> D.Slide:
     D.Claim{D.KProved{}, "Its laws: moving never changes the number of slides, next then back returns where you were, going to slide k lands on k, the keys and addresses mean what this page says, every claim, table, card and animation names a source, and every animation can be drawn (each hop joins two stops that exist, nothing off its grid, one clock per animation). `bend PROOF.bend --verdict` prints ALL PROOFS CHECK.", "directo-devops-site's LAWS.bend and PROOF.bend"}]}
 
 def deck() -> List<&2, D.Slide>:
-  [s.title(), s.shape(), s.flow(), s.envs(), s.where(), s.state(), s.meaning(), s.proved(),
+  [s.title(), s.shape(), s.flow(), s.envs(), s.roll(), s.where(), s.state(), s.meaning(), s.proved(),
    s.laws.spec(), s.laws.backup(), s.laws.deploy(), s.facts(), s.plans(), s.gates(),
-   s.person(), s.backups(), s.xty(), s.tofu(), s.cache(), s.lessons(), s.fit(), s.next(), s.limits(), s.colophon()]
+   s.person(), s.backups(), s.xty(), s.tofu(), s.cache(), s.observability(), s.lessons(), s.fit(), s.next(), s.limits(), s.colophon()]
 
 # How many slides, less one: the position a deck starts at is N.start of it.
 def last() -> Nat:

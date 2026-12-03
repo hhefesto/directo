@@ -516,9 +516,13 @@ def an.path(g: Seg, no: Bool) -> String:
           Nat.show(an.lerp(x1, x2, 6n)) ++ " " ++ Nat.show(an.lerp(y1, y2, 6n)) ++ " L " ++ Nat.show(x1) ++ " " ++ Nat.show(y1),
           Nat.show(x2) ++ " " ++ Nat.show(y2))
 
+# Step length in ms: 3400 ms gives comfortable live-presentation pacing.
+def an.step() -> Nat:
+  3400n
+
 # When step i begins, on the clock of animation id.
 def an.when(+id: String, +i: Nat) -> String:
-  "cyc-" ++ id ++ ".begin+" ++ Nat.show(Nat.mul(i, 2800n)) ++ "ms"
+  "cyc-" ++ id ++ ".begin+" ++ Nat.show(Nat.mul(i, an.step())) ++ "ms"
 
 # Shown for ms milliseconds from the start of step i.
 def an.show(+id: String, +i: Nat, ms: String) -> String:
@@ -526,7 +530,7 @@ def an.show(+id: String, +i: Nat, ms: String) -> String:
 
 # Shown while step i plays.
 def an.set(+id: String, +i: Nat) -> String:
-  an.show(id, i, "2800ms")
+  an.show(id, i, "3400ms")
 
 # A text with its backticks taken out.
 def an.plain(s: String) -> String:
@@ -557,7 +561,7 @@ def an.tspans(ls: List<&2, String>, first: Bool) -> String:
     case Nil{}:
       ""
     case Con{l, rest}:
-      "<tspan x=\"18\"" ++ an.a("dy", Bool.pick(String, first, "0", "21")) ++ ">" ++ W.escape(l) ++ "</tspan>" ++ an.tspans(rest, False{})
+      "<tspan x=\"26\"" ++ an.a("dy", Bool.pick(String, first, "0", "21")) ++ ">" ++ W.escape(l) ++ "</tspan>" ++ an.tspans(rest, False{})
 
 def an.bands(bs: List<&2, Band>, +h: Nat) -> String:
   match bs:
@@ -569,22 +573,33 @@ def an.bands(bs: List<&2, Band>, +h: Nat) -> String:
         ++ "<text class=\"bandname z-" ++ zone.name(z) ++ "\"" ++ an.a("x", Nat.show(Nat.add(Nat.mul(c, 260n), 24n))) ++ " y=\"28\">"
         ++ W.escape(nm) ++ "</text>" ++ an.bands(rest, h)
 
-def an.boxes(ss: List<&2, Stop>) -> String:
+def an.boxes(ss: List<&2, Stop>, +id: String) -> String:
   match ss:
     case Nil{}:
       ""
-    case Con{Stop{+c, +r, nm, sb, z}, rest}:
-      "<g class=\"stop z-" ++ zone.name(z) ++ "\"><rect" ++ an.a("x", Nat.show(Nat.add(Nat.mul(c, 260n), 45n)))
-        ++ an.a("y", Nat.show(Nat.add(Nat.mul(r, 136n), 71n))) ++ " width=\"170\" height=\"66\" rx=\"9\"/>"
-        ++ "<text class=\"nm\"" ++ an.a("x", Nat.show(an.x(c))) ++ an.a("y", Nat.show(Nat.add(Nat.mul(r, 136n), 99n))) ++ ">" ++ W.escape(nm) ++ "</text>"
-        ++ "<text class=\"sb\"" ++ an.a("x", Nat.show(an.x(c))) ++ an.a("y", Nat.show(Nat.add(Nat.mul(r, 136n), 121n))) ++ ">" ++ W.escape(sb) ++ "</text></g>"
-        ++ an.boxes(rest)
+    case Con{Stop{+c, +r, nm, sb, +z}, rest}:
+      "<g class=\"stop z-" ++ zone.name(z) ++ "\">"
+        ++ "<rect class=\"box\"" ++ an.a("x", Nat.show(Nat.add(Nat.mul(c, 260n), 45n)))
+        ++ an.a("y", Nat.show(Nat.add(Nat.mul(r, 136n), 71n))) ++ " width=\"170\" height=\"66\" rx=\"10\""
+        ++ an.a("filter", "url(#sh-" ++ id ++ ")") ++ "/>"
+        ++ "<rect class=\"bar\"" ++ an.a("x", Nat.show(Nat.add(Nat.mul(c, 260n), 45n)))
+        ++ an.a("y", Nat.show(Nat.add(Nat.mul(r, 136n), 71n))) ++ " width=\"170\" height=\"5\" rx=\"2\"/>"
+        ++ "<text class=\"nm\"" ++ an.a("x", Nat.show(an.x(c))) ++ an.a("y", Nat.show(Nat.add(Nat.mul(r, 136n), 101n))) ++ ">" ++ W.escape(nm) ++ "</text>"
+        ++ "<text class=\"sb\"" ++ an.a("x", Nat.show(an.x(c))) ++ an.a("y", Nat.show(Nat.add(Nat.mul(r, 136n), 122n))) ++ ">" ++ W.escape(sb) ++ "</text></g>"
+        ++ an.boxes(rest, id)
 
-# What a hop draws under the boxes: its line (dashed when refused) with an
-# arrow, and the same line lit while its step plays.
+# What a hop draws under the boxes: its base line (dashed when refused) with
+# an arrow, and an animated lit wire that sweeps smoothly from source to
+# destination while its step plays.
 def an.under(+id: String, +i: Nat, +g: Seg, +x: Fate) -> String:
   "<line class=\"hop" ++ fate.cls(x) ++ "\"" ++ an.line.attrs(g) ++ an.a("marker-end", "url(#ah-" ++ id ++ ")") ++ "/>"
-    ++ "<line class=\"lit" ++ fate.cls(x) ++ "\"" ++ an.line.attrs(g) ++ " opacity=\"0\">" ++ an.set(id, i) ++ "</line>"
+    ++ "<line class=\"lit" ++ fate.cls(x) ++ "\"" ++ an.line.attrs(g)
+    ++ " pathLength=\"100\" stroke-dasharray=\"100\" stroke-dashoffset=\"100\" opacity=\"0\""
+    ++ an.a("filter", "url(#gl-" ++ id ++ ")") ++ ">"
+    ++ an.set(id, i)
+    ++ "<animate attributeName=\"stroke-dashoffset\" from=\"100\" to=\"0\""
+    ++ an.a("begin", an.when(id, i)) ++ " dur=\"1200ms\" calcMode=\"spline\" keyTimes=\"0;1\" keySplines=\"0.22 1 0.36 1\" fill=\"freeze\"/>"
+    ++ "</line>"
 
 def an.unders(hs: List<&2, Hop>, +id: String, +i: Nat, +ss: List<&2, Stop>) -> String:
   match hs:
@@ -593,53 +608,105 @@ def an.unders(hs: List<&2, Hop>, +id: String, +i: Nat, +ss: List<&2, Stop>) -> S
     case Con{Hop{+f, +t, w, s, +x}, rest}:
       an.under(id, i, an.seg.of(ss, f, t), x) ++ an.unders(rest, id, 1n+i, ss)
 
-# A hop's number on its line (before the ✕ when refused), and the ✕.
-def an.badge(+k: Nat, g: Seg, +no: Bool) -> String:
+# A hop's number on its line (before the ✕ when refused), with an active
+# highlight while step i plays, and an animated ✕ on refused hops.
+def an.badge(+id: String, +i: Nat, +k: Nat, g: Seg, +no: Bool) -> String:
   match g:
     case Seg{+x1, +y1, +x2, +y2}:
-      "<g class=\"badge\"><circle" ++ an.a("cx", Nat.show(an.lerp(x1, x2, Bool.pick(Nat, no, 3n, 5n))))
-        ++ an.a("cy", Nat.show(an.lerp(y1, y2, Bool.pick(Nat, no, 3n, 5n)))) ++ " r=\"11\"/><text"
-        ++ an.a("x", Nat.show(an.lerp(x1, x2, Bool.pick(Nat, no, 3n, 5n)))) ++ an.a("y", Nat.show(an.lerp(y1, y2, Bool.pick(Nat, no, 3n, 5n))))
-        ++ ">" ++ Nat.show(k) ++ "</text></g>"
-        ++ Bool.pick(String, no, "<text class=\"x\"" ++ an.a("x", Nat.show(an.lerp(x1, x2, 6n))) ++ an.a("y", Nat.show(an.lerp(y1, y2, 6n))) ++ ">✕</text>", "")
+      +bx = an.lerp(x1, x2, Bool.pick(Nat, no, 3n, 5n))
+      +by = an.lerp(y1, y2, Bool.pick(Nat, no, 3n, 5n))
+      +xx = an.lerp(x1, x2, 6n)
+      +xy = an.lerp(y1, y2, 6n)
+      "<g class=\"badge\"><circle" ++ an.a("cx", Nat.show(bx)) ++ an.a("cy", Nat.show(by)) ++ " r=\"11.5\"/>"
+        ++ "<text" ++ an.a("x", Nat.show(bx)) ++ an.a("y", Nat.show(by)) ++ ">" ++ Nat.show(k) ++ "</text></g>"
+        ++ "<g class=\"badge-on" ++ Bool.pick(String, no, " no", "") ++ "\" opacity=\"0\"><circle"
+        ++ an.a("cx", Nat.show(bx)) ++ an.a("cy", Nat.show(by)) ++ " r=\"13\"/>"
+        ++ "<text" ++ an.a("x", Nat.show(bx)) ++ an.a("y", Nat.show(by)) ++ ">" ++ Nat.show(k) ++ "</text>"
+        ++ an.set(id, i) ++ "</g>"
+        ++ Bool.pick(String, no,
+             "<g class=\"xmark\"><circle" ++ an.a("cx", Nat.show(xx)) ++ an.a("cy", Nat.show(xy)) ++ " r=\"13\" opacity=\"0\">"
+               ++ an.set(id, i) ++ "</circle>"
+               ++ "<text class=\"x\"" ++ an.a("x", Nat.show(xx)) ++ an.a("y", Nat.show(xy)) ++ ">✕</text></g>",
+             "")
 
-# What a hop draws over the boxes: a ring round the stop it goes to, its
-# number, the dot that travels (seen only while it moves), and its sentence;
-# each but the number shown only while its step plays.
-def an.over(+id: String, +i: Nat, +lw: Nat, +sy: Nat, +what: String, +says: String, +x: Fate, +g: Seg, dst: Stop) -> String:
-  match dst:
+def an.ring(+id: String, +i: Nat, +cls: String, st: Stop) -> String:
+  match st:
     case Stop{+c, +r, n, s, z}:
-      "<rect class=\"ring" ++ fate.cls(x) ++ "\"" ++ an.a("x", Nat.show(Nat.add(Nat.mul(c, 260n), 41n))) ++ an.a("y", Nat.show(Nat.add(Nat.mul(r, 136n), 67n)))
-        ++ " width=\"178\" height=\"74\" rx=\"12\" opacity=\"0\">" ++ an.set(id, i) ++ "</rect>"
-        ++ an.badge(1n+i, g, fate.no(x))
-        ++ "<g class=\"tok" ++ fate.cls(x) ++ "\" opacity=\"0\"><circle r=\"8\"/><text x=\"13\" y=\"-11\">" ++ W.escape(what) ++ "</text>"
-        ++ "<animateMotion" ++ an.a("path", an.path(g, fate.no(x))) ++ an.a("begin", an.when(id, i))
-        ++ an.a("dur", Bool.pick(String, fate.no(x), "2000ms", "1400ms")) ++ " fill=\"freeze\"/>"
-        ++ an.show(id, i, Bool.pick(String, fate.no(x), "2100ms", "1500ms")) ++ "</g>"
-        ++ "<text class=\"say\"" ++ an.a("y", Nat.show(sy)) ++ " opacity=\"0\">"
-        ++ an.tspans(wrap.go(String.split(an.plain(Nat.show(1n+i) ++ ". " ++ says), ' '), lw, ""), True{})
-        ++ an.set(id, i) ++ "</text>"
+      "<rect class=\"" ++ cls ++ "\"" ++ an.a("x", Nat.show(Nat.add(Nat.mul(c, 260n), 41n)))
+        ++ an.a("y", Nat.show(Nat.add(Nat.mul(r, 136n), 67n)))
+        ++ " width=\"178\" height=\"74\" rx=\"13\" opacity=\"0\">" ++ an.set(id, i) ++ "</rect>"
 
-def an.overs(hs: List<&2, Hop>, +id: String, +i: Nat, +lw: Nat, +sy: Nat, +ss: List<&2, Stop>) -> String:
+# What a hop draws over the boxes: source + destination rings, numbered badge,
+# smoothly eased packet with pulsing halo, step counter, animated step progress
+# bar, and wrapped narration sentence inside the caption bar.
+def an.over(+id: String, +i: Nat, +total: Nat, +w: Nat, +lw: Nat, +sy: Nat, +what: String, +says: String, +x: Fate, +g: Seg, srcSt: Stop, dstSt: Stop) -> String:
+  an.ring(id, i, "ring src-ring" ++ fate.cls(x), srcSt)
+    ++ an.ring(id, i, "ring" ++ fate.cls(x), dstSt)
+    ++ an.badge(id, i, 1n+i, g, fate.no(x))
+    ++ "<g class=\"tok" ++ fate.cls(x) ++ "\" opacity=\"0\">"
+    ++ "<circle class=\"halo\" r=\"15\"><animate attributeName=\"r\" values=\"10;18;10\" dur=\"1100ms\" repeatCount=\"indefinite\"/></circle>"
+    ++ "<circle class=\"core\" r=\"7.5\"" ++ an.a("filter", "url(#gl-" ++ id ++ ")") ++ "/>"
+    ++ "<text x=\"14\" y=\"-12\">" ++ W.escape(what) ++ "</text>"
+    ++ "<animateMotion" ++ an.a("path", an.path(g, fate.no(x))) ++ an.a("begin", an.when(id, i))
+    ++ an.a("dur", Bool.pick(String, fate.no(x), "2200ms", "1600ms"))
+    ++ " calcMode=\"spline\""
+    ++ an.a("keyTimes", Bool.pick(String, fate.no(x), "0;0.52;1", "0;1"))
+    ++ an.a("keySplines", Bool.pick(String, fate.no(x), "0.4 0 0.6 1;0.3 0 0.2 1", "0.4 0 0.2 1"))
+    ++ " fill=\"freeze\"/>"
+    ++ an.show(id, i, Bool.pick(String, fate.no(x), "2350ms", "1750ms")) ++ "</g>"
+    ++ "<rect class=\"cap-prog" ++ fate.cls(x) ++ "\" x=\"14\"" ++ an.a("y", Nat.show(Nat.sub(sy, 26n)))
+    ++ " width=\"0\" height=\"3.5\" rx=\"2\" opacity=\"0\">"
+    ++ an.set(id, i)
+    ++ "<animate attributeName=\"width\" from=\"0\"" ++ an.a("to", Nat.show(Nat.sub(w, 28n)))
+    ++ an.a("begin", an.when(id, i)) ++ " dur=\"3400ms\" fill=\"freeze\"/>"
+    ++ "</rect>"
+    ++ "<text class=\"step-pill" ++ fate.cls(x) ++ "\"" ++ an.a("x", Nat.show(Nat.sub(w, 24n)))
+    ++ an.a("y", Nat.show(Nat.sub(sy, 6n))) ++ " text-anchor=\"end\" opacity=\"0\">"
+    ++ "STEP " ++ Nat.show(1n+i) ++ " / " ++ Nat.show(total)
+    ++ Bool.pick(String, fate.no(x), " · REFUSED", "")
+    ++ an.set(id, i) ++ "</text>"
+    ++ "<text class=\"say\"" ++ an.a("y", Nat.show(Nat.add(sy, 14n))) ++ " opacity=\"0\">"
+    ++ an.tspans(wrap.go(String.split(an.plain(Nat.show(1n+i) ++ ". " ++ says), ' '), lw, ""), True{})
+    ++ an.set(id, i) ++ "</text>"
+
+def an.overs(hs: List<&2, Hop>, +id: String, +i: Nat, +total: Nat, +w: Nat, +lw: Nat, +sy: Nat, +ss: List<&2, Stop>) -> String:
   match hs:
     case Nil{}:
       ""
-    case Con{Hop{+f, +t, +w, +s, +x}, rest}:
-      an.over(id, i, lw, sy, w, s, x, an.seg.of(ss, f, t), an.stop(List.get(&2, Stop, ss, t))) ++ an.overs(rest, id, 1n+i, lw, sy, ss)
+    case Con{Hop{+f, +t, +what, +s, +x}, rest}:
+      an.over(id, i, total, w, lw, sy, what, s, x, an.seg.of(ss, f, t),
+        an.stop(List.get(&2, Stop, ss, f)), an.stop(List.get(&2, Stop, ss, t)))
+        ++ an.overs(rest, id, 1n+i, total, w, lw, sy, ss)
 
-# The whole drawing: its clock, then bands, lines, boxes, and what plays
-# over them; the sentences wrap at about one character per 9 units.
+# The whole drawing: architectural dot grid, glow/shadow filters, clock,
+# bands, lines, boxes, caption bar, and animated overlays.
 def an.svg(+id: String, +cols: Nat, +rows: Nat, bs: List<&2, Band>, +ss: List<&2, Stop>, +hs: List<&2, Hop>) -> String:
+  +w = Nat.mul(cols, 260n)
+  +h = Nat.add(Nat.mul(rows, 136n), 160n)
+  +cy = Nat.add(Nat.mul(rows, 136n), 42n)
+  +total = List.length(&2, Hop, hs)
   "<svg class=\"flow\" xmlns=\"http://www.w3.org/2000/svg\""
-    ++ an.a("viewBox", "0 0 " ++ Nat.show(Nat.mul(cols, 260n)) ++ " " ++ Nat.show(Nat.add(Nat.mul(rows, 136n), 136n)))
+    ++ an.a("viewBox", "0 0 " ++ Nat.show(w) ++ " " ++ Nat.show(h))
     ++ " role=\"img\" aria-label=\"An animated diagram; its steps are listed under it\">"
-    ++ "<defs><marker" ++ an.a("id", "ah-" ++ id) ++ " viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" markerUnits=\"userSpaceOnUse\" markerWidth=\"11\" markerHeight=\"11\" orient=\"auto\"><path d=\"M0 0 L10 5 L0 10 z\"/></marker></defs>"
+    ++ "<defs>"
+    ++ "<pattern" ++ an.a("id", "bg-" ++ id) ++ " width=\"20\" height=\"20\" patternUnits=\"userSpaceOnUse\">"
+    ++ "<circle class=\"gdot\" cx=\"10\" cy=\"10\" r=\"1\"/></pattern>"
+    ++ "<filter" ++ an.a("id", "sh-" ++ id) ++ " x=\"-10%\" y=\"-15%\" width=\"120%\" height=\"140%\">"
+    ++ "<feDropShadow dx=\"0\" dy=\"3\" stdDeviation=\"3.5\" flood-opacity=\"0.12\"/></filter>"
+    ++ "<filter" ++ an.a("id", "gl-" ++ id) ++ " x=\"-40%\" y=\"-40%\" width=\"180%\" height=\"180%\">"
+    ++ "<feGaussianBlur stdDeviation=\"2.8\" result=\"b\"/>"
+    ++ "<feMerge><feMergeNode in=\"b\"/><feMergeNode in=\"SourceGraphic\"/></feMerge></filter>"
+    ++ "<marker" ++ an.a("id", "ah-" ++ id) ++ " viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" markerUnits=\"userSpaceOnUse\" markerWidth=\"11\" markerHeight=\"11\" orient=\"auto\"><path d=\"M0 0 L10 5 L0 10 z\"/></marker>"
+    ++ "</defs>"
+    ++ "<rect width=\"100%\" height=\"100%\"" ++ an.a("fill", "url(#bg-" ++ id ++ ")") ++ "/>"
     ++ "<rect width=\"0\" height=\"0\"><animate" ++ an.a("id", "cyc-" ++ id) ++ " attributeName=\"x\" from=\"0\" to=\"0\""
-    ++ an.a("dur", Nat.show(Nat.add(Nat.mul(List.length(&2, Hop, hs), 2800n), 1400n)) ++ "ms") ++ an.a("begin", "0s;cyc-" ++ id ++ ".end") ++ "/></rect>"
+    ++ an.a("dur", Nat.show(Nat.add(Nat.mul(total, an.step()), 1600n)) ++ "ms") ++ an.a("begin", "0s;cyc-" ++ id ++ ".end") ++ "/></rect>"
     ++ an.bands(bs, Nat.add(Nat.mul(rows, 136n), 24n))
+    ++ "<rect class=\"cap-box\" x=\"12\"" ++ an.a("y", Nat.show(cy))
+    ++ an.a("width", Nat.show(Nat.sub(w, 24n))) ++ " height=\"106\" rx=\"10\"/>"
     ++ an.unders(hs, id, 0n, ss)
-    ++ an.boxes(ss)
-    ++ an.overs(hs, id, 0n, Nat.div(Nat.mul(cols, 260n), 9n), Nat.add(Nat.mul(rows, 136n), 62n), ss)
+    ++ an.boxes(ss, id)
+    ++ an.overs(hs, id, 0n, total, w, Nat.div(Nat.sub(w, 48n), 9n), Nat.add(cy, 28n), ss)
     ++ "</svg>"
 
 def an.items(hs: List<&2, Hop>) -> List<&2, W.Html>:
