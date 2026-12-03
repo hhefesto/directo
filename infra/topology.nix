@@ -34,7 +34,7 @@
       ci = false;
       hcloud.server = "xty";
       cloudflare.zoneId = "b641959f82dda3c6bcd4e17d9a5f39c1"; # hhefesto.dev
-      dns = [ "directo.hhefesto.dev" "directo-devops.hhefesto.dev" "cache.hhefesto.dev" "xpsoasis-devops.hhefesto.dev" ];
+      dns = [ "directo.hhefesto.dev" "directo-devops.hhefesto.dev" "cache.hhefesto.dev" "xpsoasis-devops.hhefesto.dev" "prometheus.hhefesto.dev" ];
       # enc's directo-cache.nix on xty: nginx serves `dir`; `user` may only
       # rsync into it (rrsync), with olimpo's key
       cache = {

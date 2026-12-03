@@ -48,6 +48,12 @@ let
       id = null;
       comment = "xpsoasis-devops deck, served by xty (enc)";
     };
+    # xty's Prometheus UI, behind nginx's HTTPS and basic auth (the owner,
+    # 2026-12-02: "Setup so that I can access Prometheus from a subdomain")
+    "prometheus.hhefesto.dev" = {
+      id = null;
+      comment = "xty's Prometheus, served by xty (enc)";
+    };
   };
   ip = "\${data.hcloud_server.xty.ipv4_address}";
 in
