@@ -102,9 +102,16 @@ let
     };
 
     serviceConfig = {
-      ExecStart   = "${cfg.packages.backend}/bin/directo-backend";
-      Restart     = "on-failure";
-      DynamicUser = true;
+      ExecStart      = "${cfg.packages.backend}/bin/directo-backend";
+      Restart        = "on-failure";
+      DynamicUser    = true;
+      # Blast-radius containment on shared hosts (e.g. xty with 0 swap and
+      # co-located apps): each Bend instance uses ~4 MB RSS in steady state,
+      # so 256M/128 tasks gives wide headroom while protecting postgresql and
+      # sibling services from runaway memory or psql fork storms.
+      MemoryMax      = cfg.limits.memoryMax;
+      TasksMax       = cfg.limits.tasksMax;
+      OOMScoreAdjust = 200;
     } // bendRuntime name // lib.optionalAttrs (production || cfg.secrets.backendEnvFile != null) {
       # In development an explicit backendEnvFile can supply optional
       # credentials (Mercado Pago token, Google OAuth client id/secret).
@@ -206,6 +213,20 @@ in {
       description = "Open the nginx port (and 443 in production) in the firewall.";
     };
 
+    limits = {
+      memoryMax = lib.mkOption {
+        type = lib.types.str;
+        default = "256M";
+        description = "Per-instance systemd MemoryMax cap for directo backend units.";
+      };
+
+      tasksMax = lib.mkOption {
+        type = lib.types.ints.positive;
+        default = 128;
+        description = "Per-instance systemd TasksMax cap (bounds concurrent psql subprocesses).";
+      };
+    };
+
     packages = {
       backend = lib.mkOption {
         type = lib.types.package;
@@ -294,7 +315,29 @@ in {
       # ── nginx ──
       services.nginx = {
         enable = true;
-        virtualHosts.${cfg.serverName} = {
+        # Isolated rate-limit zones referenced only by directo's vhost:
+        # protects /api/ from bursts (and shared Postgres max_connections) and
+        # /api/admin/login from brute force without affecting sibling vhosts.
+        appendHttpConfig = lib.mkIf production ''
+          limit_req_zone $binary_remote_addr zone=directo_api:10m rate=50r/s;
+          limit_req_zone $binary_remote_addr zone=directo_login:10m rate=5r/m;
+        '';
+        virtualHosts.${cfg.serverName} = let
+          # Static files in the Nix store have mtime 1970-01-01; disabling
+          # ETag / If-Modified-Since prevents stale 304 responses after deploy.
+          securityHeaders = ''
+            add_header X-Content-Type-Options nosniff always;
+            add_header X-Frame-Options DENY always;
+            add_header Referrer-Policy strict-origin-when-cross-origin always;
+          '' + lib.optionalString production ''
+            add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+          '';
+          apiProxyExtra = lib.optionalString rolling ''
+            proxy_next_upstream error timeout http_502 http_503 http_504;
+            proxy_next_upstream_tries 2;
+            proxy_connect_timeout 2s;
+          '';
+        in {
           listen = [
             { addr = "0.0.0.0"; port = cfg.ports.nginx; }
             { addr = "[::]";    port = cfg.ports.nginx; }
@@ -303,8 +346,20 @@ in {
             { addr = "[::]";    port = 443; ssl = true; }
           ];
           root = cfg.packages.staticRoot;
+          extraConfig = ''
+            etag off;
+            if_modified_since off;
+          '' + securityHeaders;
           locations."/" = {
             tryFiles = "$uri $uri/ /index.html";
+            extraConfig = "expires 5m;";
+          };
+          locations."= /" = {
+            tryFiles = "/index.html =404";
+            extraConfig = "expires -1;";
+          };
+          locations."= /index.html" = {
+            extraConfig = "expires -1;";
           };
           locations."= /admin" = {
             return = "302 /admin/";
@@ -312,6 +367,17 @@ in {
           locations."/admin/" = {
             alias = "${cfg.packages.staticRoot}/admin/";
             tryFiles = "$uri $uri/ /admin/index.html";
+            extraConfig = "expires -1;";
+          };
+          locations."= /api/admin/login" = {
+            proxyPass = if rolling
+              then "http://directo_backend"
+              else "http://127.0.0.1:${toString cfg.ports.backend}";
+            recommendedProxySettings = true;
+            extraConfig = apiProxyExtra + lib.optionalString production ''
+              limit_req zone=directo_login burst=10 nodelay;
+              limit_req_status 429;
+            '';
           };
           locations."/api/" = {
             proxyPass = if rolling
@@ -321,10 +387,9 @@ in {
             # an instance that refuses (restarting) passes the request on to
             # the other; a request it took and then dropped is passed on only
             # when it is idempotent (nginx never resends a POST it sent)
-            extraConfig = lib.optionalString rolling ''
-              proxy_next_upstream error timeout http_502 http_503 http_504;
-              proxy_next_upstream_tries 2;
-              proxy_connect_timeout 2s;
+            extraConfig = apiProxyExtra + lib.optionalString production ''
+              limit_req zone=directo_api burst=100 nodelay;
+              limit_req_status 429;
             '';
           };
         };

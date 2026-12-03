@@ -609,7 +609,7 @@
                   }
                 ];
               }).config;
-              show = mode: let c = eval mode; s = c.systemd.services; in {
+              show = mode: let c = eval mode; s = c.systemd.services; vh = c.services.nginx.virtualHosts."directo.example"; in {
                 inherit mode;
                 migrate = toString s.directo-migrate.serviceConfig.ExecStart;
                 backend = toString s.directo-backend.serviceConfig.ExecStart;
@@ -617,11 +617,16 @@
                 backendEnv = s.directo-backend.environment;
                 migrateRuntime = s.directo-migrate.serviceConfig.RuntimeDirectory;
                 backendRuntime = s.directo-backend.serviceConfig.RuntimeDirectory;
-                root = toString c.services.nginx.virtualHosts."directo.example".root;
+                backendMemoryMax = s.directo-backend.serviceConfig.MemoryMax;
+                backendTasksMax = s.directo-backend.serviceConfig.TasksMax;
+                etagOff = lib.hasInfix "etag off;" (vh.extraConfig or "");
+                nosniff = lib.hasInfix "X-Content-Type-Options nosniff" (vh.extraConfig or "");
+                root = toString vh.root;
               };
               shown = map show [ "development" "production" ];
               want = [ "${backendBundle}/bin/directo-migrate" "${backendBundle}/bin/directo-backend" "${website}" ];
-              ok = lib.all (m: m.migrate == lib.elemAt want 0 && m.backend == lib.elemAt want 1 && m.root == lib.elemAt want 2) shown;
+              ok = lib.all (m: m.migrate == lib.elemAt want 0 && m.backend == lib.elemAt want 1 && m.root == lib.elemAt want 2
+                && m.backendMemoryMax == "256M" && m.backendTasksMax == 128 && m.etagOff && m.nosniff) shown;
             in
               assert lib.assertMsg ok "the module's services do not run the Bend bundle and pages: ${builtins.toJSON shown}";
               pkgs.writeText "directo-module.json" (builtins.toJSON shown);
