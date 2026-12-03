@@ -66,6 +66,14 @@
       imports = [ haskell-flake.flakeModule ./infra ];
 
       flake.nixosModules.default = import ./nixosModules/default.nix inputs.self;
+      # directo's operations, used by ~/src/enc (moved here from enc on
+      # 2026-12-02: "bring in everything related to directo into the
+      # regular ~/src/directo repo"): the binary cache on xty, and the
+      # nightly backup with its drill and its catch-up mirror on olimpo
+      flake.nixosModules.directo-cache = import ./ops/cache/module.nix;
+      flake.nixosModules.directo-backup = import ./ops/backup/module.nix {
+        defaultBend = system: inputs.bend-frp.packages.${system}.bend;
+      };
 
       perSystem = { self', system, pkgs, lib, config, ... }:
         let

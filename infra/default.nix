@@ -467,6 +467,15 @@ in
           touch $out
         '';
 
+        # directo-backup (ops/backup) builds, its laws checked by the kernel
+        directo-backup = ipkgs.runCommand "directo-backup-laws" { nativeBuildInputs = [ bend ]; } ''
+          export HOME=$TMPDIR
+          cp ${../ops/backup/directo-backup.bend} directo-backup.bend
+          bend directo-backup.bend --verdict > log 2>&1 || { cat log; exit 1; }
+          cat log; grep -q 'ALL PROOFS CHECK' log
+          ls -l ${import ../ops/backup/package.nix { pkgs = ipkgs; inherit bend; }}/bin/directo-backup > $out
+        '';
+
         # the stage evaluates: each VM check topology.nix gives the stage,
         # down to its derivation (running them is olimpo's job, `nix run
         # .#stage`: CI's runners are no place for three VMs under load)
