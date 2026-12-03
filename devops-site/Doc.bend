@@ -48,7 +48,8 @@ type VRow is Data:
   VHead{+what: String, +src: String}
   VBar{+who: String, +val: String, +pct: Nat, +side: Side, +ratio: String}
 
-# Animations: a diagram whose steps play in turn, again and again
+# Animations: a diagram whose steps play in turn, again and again, with
+# controls to restart it, step back, step on, and play or pause it
 # ------------------------------------------------------------------
 
 # What a station of a diagram is; it sets the station's colour.
@@ -547,6 +548,12 @@ def an.path(g: Seg, no: Bool) -> String:
 def an.step() -> Nat:
   3400n
 
+# One turn of an animation's clock, in ms: its steps, then a pause of 1600
+# ms before it begins again (the page's script begins it again: a clock
+# that begins at its own end, as SMIL allows, Chrome runs only once).
+def an.cycle(+total: Nat) -> Nat:
+  Nat.add(Nat.mul(total, an.step()), 1600n)
+
 # When step i begins, on the clock of animation id.
 def an.when(+id: String, +i: Nat) -> String:
   "cyc-" ++ id ++ ".begin+" ++ Nat.show(Nat.mul(i, an.step())) ++ "ms"
@@ -727,7 +734,7 @@ def an.svg(+id: String, +cols: Nat, +rows: Nat, bs: List<&2, Band>, +ss: List<&2
     ++ "</defs>"
     ++ "<rect width=\"100%\" height=\"100%\"" ++ an.a("fill", "url(#bg-" ++ id ++ ")") ++ "/>"
     ++ "<rect width=\"0\" height=\"0\"><animate" ++ an.a("id", "cyc-" ++ id) ++ " attributeName=\"x\" from=\"0\" to=\"0\""
-    ++ an.a("dur", Nat.show(Nat.add(Nat.mul(total, an.step()), 1600n)) ++ "ms") ++ an.a("begin", "0s;cyc-" ++ id ++ ".end") ++ "/></rect>"
+    ++ an.a("dur", Nat.show(an.cycle(total)) ++ "ms") ++ an.a("begin", "0s") ++ "/></rect>"
     ++ an.bands(bs, Nat.add(Nat.mul(rows, 136n), 24n))
     ++ "<rect class=\"cap-box\" x=\"12\"" ++ an.a("y", Nat.show(cy))
     ++ an.a("width", Nat.show(Nat.sub(w, 24n))) ++ " height=\"106\" rx=\"10\"/>"
@@ -743,10 +750,36 @@ def an.items(hs: List<&2, Hop>) -> List<&2, W.Html>:
     case Con{Hop{f, t, w, s, +x}, rest}:
       W.el("li", [W.cls("f" ++ fate.cls(x))], W.el("b", [], [W.text(w)]) <> W.text(": ") <> spans(s)) <> an.items(rest)
 
-# The drawing, its steps in words (folded), and its source.
+# One control under a drawing: what it does (the page's script reads
+# data-act), its sign, and its name for a reader and a screen reader.
+def an.button(+act: String, signs: List<&2, W.Html>, +name: String) -> W.Html:
+  W.el("button",
+    [W.Prop{"type", "button"}, W.cls("ac-" ++ act), W.Prop{"data-act", act},
+     W.Prop{"title", name}, W.Prop{"aria-label", name}],
+    signs)
+
+def an.sign(+c: String, +s: String) -> W.Html:
+  W.el("span", [W.cls(c), W.Prop{"aria-hidden", "true"}], [W.text(s)])
+
+# The controls under a drawing: restart, a step back, play or pause, a step
+# on, and which step it is at. The page's script runs them and shows them
+# (a reader with no script has the steps in words); it keeps no text of
+# its own in them: the play button holds both signs, the figure's
+# data-paused picks one, and the step is the counter's data-at.
+def an.controls() -> W.Html:
+  W.el("div", [W.cls("actl"), W.Prop{"role", "group"}, W.Prop{"aria-label", "Animation controls"}],
+    [an.button("restart", [an.sign("g", "⟲"), an.sign("w", "Restart")], "Restart from step 1 and play"),
+     an.button("back", [an.sign("g", "◂"), an.sign("w", "Step back")], "Step back: play the step before"),
+     an.button("play", [an.sign("g g-pause", "❚❚"), an.sign("g g-play", "▶"), an.sign("w w-pause", "Pause"), an.sign("w w-play", "Play")], "Play or pause"),
+     an.button("next", [an.sign("w", "Step"), an.sign("g", "▸")], "Step forward: play the next step, then stop"),
+     W.el("span", [W.cls("at")], [])])
+
+# The drawing, its controls, its steps in words (folded), and its source.
 def anim(+id: String, +cols: Nat, +rows: Nat, bs: List<&2, Band>, +ss: List<&2, Stop>, +hs: List<&2, Hop>, +s: String) -> W.Html:
-  W.el("figure", [W.cls("anim")],
+  +total = List.length(&2, Hop, hs)
+  W.el("figure", [W.cls("anim"), W.Prop{"data-steps", Nat.show(total)}, W.Prop{"data-step-ms", Nat.show(an.step())}, W.Prop{"data-cycle-ms", Nat.show(an.cycle(total))}],
     [W.HRaw{"div", "", [W.cls("stage")], an.svg(id, cols, rows, bs, ss, hs)},
+     an.controls(),
      W.el("details", [W.cls("words")],
        [W.el("summary", [], [W.text("The " ++ Nat.show(List.length(&2, Hop, hs)) ++ " steps, in words")]),
         W.el("ol", [], an.items(hs))]),

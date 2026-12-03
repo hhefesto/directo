@@ -14,7 +14,11 @@ with more servers (dev, CI/build, staging, release/ops, prod), a proposal;
 21, the signed Nix binary cache): `Doc.bend`'s `Anim` block, a grid of stops and the
 hops it plays in turn, drawn as an SVG whose SMIL moves a glowing,
 eased packet along each animated wire with step progress and source/target
-highlights; the page's script does nothing for it. Each is checked by the
+highlights. Under each, controls: restart, step back, play or pause, and
+step forward (each step plays, then holds); Bend draws them, and a thin
+script in `web/index.html` pauses and moves the SVG's clock (and begins
+each turn again: a SMIL clock that begins at its own end runs only once
+in Chrome). Each is checked by the
 law `drawn` (every hop joins two stops that exist, nothing off its grid,
 one clock per animation), and its steps are also written out under it.
 Slides 11 to 13 go through the laws one by one (the spec's eighteen, the
