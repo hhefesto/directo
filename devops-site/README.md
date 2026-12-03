@@ -1,9 +1,9 @@
 # directo-devops-site
 
 https://directo-devops.hhefesto.dev (served by xty, a vhost in ~/src/enc): a deck on directo's
-infrastructure for Flox's Infrastructure & Operations team. An OVH lab
-declared with terranix and OpenTofu, installed by nixos-anywhere, deployed
-by deploy-rs, secrets in agenix, and a spec in Bend whose laws are proven
+infrastructure for Flox's Infrastructure & Operations team. Three machines (xty in production,
+olimpo, delfos) declared once in infra/topology.nix, OpenTofu through terranix
+on xty's records, secrets in agenix, and a spec in Bend whose laws are proven
 and rechecked by the BendTT kernel. A [bend-frp](https://github.com/hhefesto/bend-frp)
 page, built the same way as telomare-site (its Doc, Nav, Render, Claims,
 laws and proofs are telomare-site's; the slides are new).
@@ -45,5 +45,4 @@ source.
 
 ## Still to do
 
-- Rerun the deck once the lab has run: the drill, the drift, the cache and
-  the bill become measured claims.
+- An off-site, append-only copy of the backups; then rerun slide 18.

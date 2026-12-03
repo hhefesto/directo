@@ -41,7 +41,7 @@ def s.title() -> D.Slide:
       D.Card{"74 s", "full CI run with self-hosted signed Nix binary cache (down from ~30 min building Lean)", D.KMeasured{}, "github.com/hhefesto/directo/actions/runs/45936280994"},
       D.Card{"45", "formal laws proven in Bend and rechecked by BendTT's Lean-verified kernel (--verdict)", D.KProved{}, "spec/PROOF.bend, directo-backup.bend, server/DEPLOY_PROOF.bend"},
       D.Card{"5 / 5", "consecutive automated nightly backups + live restore drills passing 9/9 tables, each copied to delfos", D.KMeasured{}, bk("olimpo journalctl 2026-11-29..12-03")}]},
-    D.Claim{D.KDone{}, "Declared, built and checked: the OpenTofu configs, the lab's NixOS system, the spec and its proofs, every gate and its must-fail test.", br("infra/ and spec/")},
+    D.Claim{D.KDone{}, "Declared, built and checked: the OpenTofu config, the stage's NixOS VMs, the spec and its proofs, every gate and its must-fail test.", ms("infra/ and spec/")},
     D.Claim{D.KOpen{}, "Never run: the OVH lab of the first design, paused by the owner on 2026-11-26 and dropped on 2026-12-02 for the three machines there are (xty, olimpo, delfos: slide 2). Nothing is rented.", br("infra/README.md, \"The lab, in order\"")},
     D.Claim{D.KMeasured{}, "Run instead on the machines already there, xty (production) and olimpo: zero-downtime Bend deploys (slides 4-5); automated nightly backups with live restore drills (slide 19); OpenTofu on production with import and drift caught (slide 20); a signed binary cache that CI reads (slide 21); SLOs, runbooks and Prometheus observability (slide 22). With more servers, the topology it would grow into: slide 6.", br("infra/PLAN.md, 2026-11-26..12-02")},
     D.Note{"Each claim is marked: done (built, in a branch), proved (Bend's checker and the BendTT kernel accept it), tested (a check that runs), measured, claimed (a document says so), open, lead (proposed), decided. Animated diagrams: slides 3, 4, 5, 6 and 21. Keys: → or space for next, ← back, a for all slides."}]}
@@ -63,7 +63,7 @@ def s.shape() -> D.Slide:
     D.Pre{"infra/topology.nix ──┬── infra/tf/xty.nix (terranix) ──► OpenTofu: reads server xty, keeps its 5 records\n                     │                                        │ nix run .#tf-hosts (tofu output)\n                     │                                        ▼\n                     │                                infra/hosts.json (addresses; reviewed, committed)\n                     │                                        │\n                     ├── infra/default.nix ──► stage gate: the VM checks of hosts with ci\n                     └── infra/facts.nix ◄────────────────────┘\n                              └──► Facts.bend ──► spec/Check.bend: Scope, Distinct, DnsMatch, TofuIsNix, Known, Copies"},
     D.Claim{D.KTested{}, "The six rules run in `nix flake check` on these facts, and on deliberately bad ones (production in OpenTofu and deploy-rs, two hosts on one address, a record off its host's address, backups on production, no mirror), which they must refuse, or the build fails.", ms("infra/default.nix, checks.facts and checks.facts-must-fail")},
     D.Claim{D.KDone{}, "No address is typed by hand: Hetzner assigns it, `nix run .#tf-hosts` writes it to `hosts.json` from `tofu output`, and a person reviews and commits it.", ms("infra/topology.nix, infra/default.nix")},
-    D.Claim{D.KDecided{}, "Three machines and no cloud lab: \"we currently don't have OVH servers. Redesign for just xty, olimpo and delfos\". The OVH lab that slides 4, 7, 8, 15-18, 21 and 25 still describe was the earlier design (branch plan-terranix at e08826b); it was never rented.", "the owner, 2026-12-02"}]}
+    D.Claim{D.KDecided{}, "Three machines and no cloud lab: \"we currently don't have OVH servers. Redesign for just xty, olimpo and delfos\". The OVH lab of the earlier design (branch plan-terranix at e08826b) was never rented; its job, a production-mode directo that is not production, is the stage's VMs on olimpo.", "the owner, 2026-12-02"}]}
 
 def s.flow() -> D.Slide:
   D.Slide{"Data flow", "Where a customer's order goes, and how it is kept", [
@@ -93,13 +93,13 @@ def s.envs() -> D.Slide:
       D.Stop{1n, 0n, "olimpo", "nix flake check", D.ZDev{}},
       D.Stop{1n, 1n, "CI on GitHub", "the same gates, no keys", D.ZGate{}},
       D.Stop{2n, 0n, "VM rehearsal", "production mode, load", D.ZStage{}},
-      D.Stop{2n, 1n, "OVH lab", "declared; paused", D.ZStage{}},
+      D.Stop{2n, 1n, "nix run .#stage", "the same VMs, on olimpo", D.ZStage{}},
       D.Stop{3n, 0n, "xty", "directo.hhefesto.dev", D.ZProd{}},
       D.Stop{3n, 1n, "migrations gate", "expand, or announced", D.ZGate{}},
       D.Stop{3n, 2n, "directo-roll", "one instance at a time", D.ZProd{}}], [
       D.Hop{0n, 1n, "commit", "On olimpo (dev), `nix flake check` runs every gate: the laws, rechecked by the kernel (--verdict), and each gate fed the defect it is there for, which it must refuse.", D.Lands{}},
       D.Hop{1n, 2n, "push", "A pushed branch runs the same gates in CI, in 74 s with the binary cache. CI holds no provider token, no agenix identity and no ssh key: it can check, never act.", D.Lands{}},
-      D.Hop{1n, 4n, "promote", "promote moves a commit only from dev to the lab, and only one that ran on dev (promote_iff). The lab is declared but paused, nothing is rented: this move has not run.", D.Lands{}},
+      D.Hop{1n, 4n, "promote", "promote moves a commit only from dev to the stage, and only one that ran on dev (promote_iff). The stage is not a machine: CI evaluates its three VMs (nixos-eval), olimpo runs them (`nix run .#stage`, needs /dev/kvm).", D.Lands{}},
       D.Hop{1n, 3n, "build", "Staging today is a NixOS VM on olimpo, in production mode, under load: each of xty's deploys first ran there. Last rehearsal: the Bend backend taking over from the Haskell one, 132 of 132 answered; then V007, 84 of 84.", D.Lands{}},
       D.Hop{4n, 5n, "promote", "Nothing promotes onto production: for every history, source and commit, promote to prod gives nothing (never_prod). xty changes only when a person deploys it.", D.Refused{}},
       D.Hop{3n, 5n, "deploy-xty", "A person runs deploy-xty once pre-deploy-xty passes on the built system. 2026-11-27, on the owner's OK: nginx's reload turned on, then the Bend backend, then V007.", D.Lands{}},
@@ -180,25 +180,26 @@ def s.topology() -> D.Slide:
     D.Claim{D.KLead{}, "What more servers buy: losing one machine no longer takes the store down. What they do not: a bad release or migration would reach both app servers alike; that is what staging, the release gate and the one-server-at-a-time roll are for, and backups are still needed.", "a proposal (2026-12-03)"}]}
 
 def s.where() -> D.Slide:
-  D.Slide{"Where Terraform, and where not", "OpenTofu makes things; Nix decides what runs on them", [
+  D.Slide{"Where Terraform, and where not", "OpenTofu keeps the records and reads the server; Nix decides what runs on it", [
     D.Tbl{["concern", "tool", "why"], [
-      ["machines, DNS records, buckets, S3 users", "OpenTofu (JSON from terranix)", "a reviewed plan instead of a console click; drift is visible"],
-      ["the OS install", "nixos-anywhere", "an apply can never reinstall a box: boot_from is ignored after creation"],
-      ["what runs on the machine", "NixOS", "one closure, built and evaluated before any deploy"],
-      ["deploying it", "deploy-rs", "auto-rollback off, as oasis-infra since an outage it caused"],
+      ["directo's DNS records (5, on Cloudflare)", "OpenTofu (JSON from terranix)", "a reviewed, checked plan instead of a console click; drift is visible"],
+      ["the server, xty (Hetzner cx33)", "OpenTofu, as a data source only", "it reads xty's address and protections and has no way to change, rebuild or delete production"],
+      ["what runs on xty", "NixOS, in ~/src/enc", "one closure, built and diffed against the live one before any deploy"],
+      ["deploying it", "enc's `deploy-xty`, by a person", "gated: backups and both instances checked first; auto-rollback off, as oasis-infra since an outage it caused"],
+      ["olimpo and delfos", "NixOS, on the LAN", "no address in OpenTofu: they are not cloud machines"],
       ["secrets", "agenix", "OpenTofu's state holds plain values; secrets never go there"]],
-      br("infra/tf/lab.nix, infra/hosts/lab.nix")},
+      ms("infra/topology.nix, infra/tf/xty.nix")},
     D.Claim{D.KDecided{}, "OpenTofu runs the configs, through terranix; Terraform itself is one line away, since terranix's JSON is the same for both.", "the owner's answer of 2026-11-26 (terranix, OpenTofu or Terraform)"},
-    D.Claim{D.KTested{}, "All three configs validate offline against the providers' own schemas (ovh/ovh 2.15.0, cloudflare 5.21.1, hcloud 1.66.0, OpenTofu 1.12.3): `tofu validate`, with the providers from the Nix store.", br("checks.tf-validate")}]}
+    D.Claim{D.KTested{}, "xty's config validates offline against the providers' own schemas (cloudflare 5.21.1, hcloud 1.66.0, OpenTofu 1.12.3): `tofu validate`, with the providers from the Nix store.", ms("checks.tf-validate")}]}
 
 def s.state() -> D.Slide:
-  D.Slide{"State", "Encrypted by OpenTofu, locked, versioned, bootstrapped once", [
+  D.Slide{"State", "Encrypted by OpenTofu, committed, one operator", [
     D.Ul{[
-      "The lab's state lives in an OVH bucket (S3 API), locked with a lock object beside it (`use_lockfile`, no DynamoDB), in a bucket with versioning on: a bad apply can be rolled back.",
+      "xty's state is a local file, encrypted and committed to git: every change to it is a reviewed commit, and git's history is its versioning.",
       "OpenTofu encrypts state and plans itself (pbkdf2 key, AES-GCM), `enforced = true`: an unencrypted state or plan is refused. The passphrase is an agenix secret, decrypted only at a person's terminal.",
-      "A tiny bootstrap config makes that bucket and a credential limited to it; its own state is local, encrypted, and committed.",
-      "Kept resources carry `prevent_destroy`, and a Bend check refuses any saved plan that deletes one (slide 15)."]},
-    D.Claim{D.KDone{}, "Configured as above; not applied yet.", br("infra/tf/state.nix, infra/tf/lab.nix, infra/default.nix (the tf app)")}]}
+      "One operator, on olimpo: no remote backend and no lock to run. With a second operator, a remote state and its lock come back (the S3 API, `use_lockfile`).",
+      "Kept records carry `prevent_destroy`, and a Bend check refuses any saved plan that deletes one (slide 15). `tf xty destroy` refuses for everyone."]},
+    D.Claim{D.KMeasured{}, "In use since 2026-11-26: the import of directo's two records, then cache, xpsoasis-devops and prometheus.hhefesto.dev made, each applied from a checked plan, each followed by drift exit 0.", ms("infra/tf/xty/, infra/README.md; commits e08826b, 5c8d993, 1e0575c")}]}
 
 def s.meaning() -> D.Slide:
   D.Slide{"Denotational design", "Each thing gets a meaning first; operations are defined by what they do to it", [
@@ -295,50 +296,53 @@ def s.laws.deploy() -> D.Slide:
 
 def s.facts() -> D.Slide:
   D.Slide{"The model, on the real thing", "The rules run on facts pulled out of the flake", [
-    D.P{"`infra/facts.nix` reads what the tools would act on (OpenTofu's instances, deploy-rs's nodes, the nixosConfigurations CI builds, the records OpenTofu made) and writes `Facts.bend`. `spec/Check.bend` then claims `M.Check.run(M.Check.all(), facts) == []`, and the kernel computes it."},
-    D.Claim{D.KTested{}, "On the flake's facts: ALL PROOFS CHECK. On deliberately bad facts it fails, and the failure is the list of what broke:", br("checks.facts, checks.facts-must-fail")},
-    D.Pre{"- expected : [\"scope: production host in tofu, deploy or ci: xty\",\n               \"scope: production host in tofu, deploy or ci: xty\",\n               \"topology: address used twice: 192.0.2.10\",\n               \"topology: DNS record off its host's address: directo-lab.hhefesto.dev\",\n               \"topology: tofu has undeclared host: xty\"]\n- observed : []"},
-    D.Claim{D.KTested{}, "And that exact list is itself a checked claim, so a rule that stops naming its failures fails CI.", br("spec/BadNamed.bend, checks.facts-bad-named")}]}
+    D.P{"`infra/facts.nix` reads what the tools would act on (OpenTofu's server resources, deploy-rs's nodes, the stage CI evaluates, the records OpenTofu made, the backup copies) and writes `Facts.bend`. `spec/Check.bend` then claims `M.Check.run(M.Check.all(), facts) == []`, and the kernel computes it."},
+    D.Claim{D.KTested{}, "On the flake's facts: ALL PROOFS CHECK. On deliberately bad facts it fails, and the failure is the list of what broke:", ms("checks.facts, checks.facts-must-fail")},
+    D.Pre{"- expected : [\"scope: production host in tofu, deploy or ci: xty\",\n               \"scope: production host in tofu, deploy or ci: xty\",\n               \"topology: address used twice: 192.0.2.10\",\n               \"topology: DNS record off its host's address: directo.hhefesto.dev\",\n               \"topology: tofu has undeclared host: xty\",\n               \"backups: copy on a production host: xty\",\n               \"backups: copy on a production host: xty\",\n               \"backups: two copies on one host: xty\",\n               \"backups: no copy that is the mirror\"]\n- observed : []"},
+    D.Claim{D.KTested{}, "And that exact list is itself a checked claim, so a rule that stops naming its failures fails CI.", ms("spec/BadNamed.bend, checks.facts-bad-named")}]}
 
 def s.plans() -> D.Slide:
   D.Slide{"Plans", "No saved plan deletes what is kept", [
-    D.P{"`nix run .#tf -- lab plan` saves the plan, has OpenTofu print it as JSON, and Bend checks that no deleted or replaced address is marked `prevent_destroy`. `apply` refuses a plan that has not passed, or that changed since."},
-    D.Pre{"plan-check: deletes [\"ovh_cloud_project_storage.state\"]; kept [\"ovh_cloud_project_storage.state\"]\nSOME PROOFS FAIL\n- expected : [\"plan: deletes a kept resource: ovh_cloud_project_storage.state\"]\n- observed : []"},
-    D.Claim{D.KTested{}, "A plan that replaces the kept state bucket is refused; one that replaces the lab instance passes.", br("checks.plan-check-must-fail, checks.plan-check")},
-    D.Claim{D.KProved{}, "The model's version, for every plan: plan_safe and plan_converges.", br("spec/LAWS.bend")}]}
+    D.P{"`nix run .#tf -- xty plan` saves the plan, has OpenTofu print it as JSON, and Bend checks that no deleted or replaced address is marked `prevent_destroy`. `apply` refuses a plan that has not passed, or that changed since."},
+    D.Pre{"plan-check: deletes [\"cloudflare_dns_record.cache_hhefesto_dev\"]; kept [\"..cache_hhefesto_dev\", \"..directo-devops_hhefesto_dev\", \"..directo_hhefesto_dev\", \"..prometheus_hhefesto_dev\", \"..xpsoasis-devops_hhefesto_dev\"]\nSOME PROOFS FAIL\n- expected : [\"plan: deletes a kept resource: cloudflare_dns_record.cache_hhefesto_dev\"]\n- observed : []"},
+    D.Claim{D.KTested{}, "A plan that deletes cache.hhefesto.dev's record, or directo.hhefesto.dev's, is refused; one that deletes a record nobody keeps passes.", ms("checks.plan-check-must-fail, checks.plan-check-xty-must-fail, checks.plan-check")},
+    D.Claim{D.KProved{}, "The model's version, for every plan: plan_safe and plan_converges.", ms("spec/LAWS.bend")}]}
 
 def s.gates() -> D.Slide:
   D.Slide{"Every gate can fail", "A gate that cannot fail proves nothing", [
     D.Tbl{["gate", "must pass", "must fail"], [
       ["the laws", "spec/PROOF.bend --verdict", "spec/FALSE.bend, a false law"],
-      ["scope and topology", "the flake's facts", "production in OpenTofu and deploy-rs, a shared address, a record off its host"],
+      ["scope, topology, copies", "the flake's facts", "production in OpenTofu and deploy-rs, a shared address, a record off its host, a backup on production, no mirror"],
       ["the failures are named", "spec/BadNamed.bend", "(any rule that stops reporting)"],
-      ["plans", "a plan replacing the lab", "a plan replacing the kept state bucket"],
-      ["OpenTofu configs", "tofu validate, both", "(a schema error)"],
-      ["NixOS", "every nixosConfiguration evaluates", "(an evaluation error)"]],
-      br(".github/workflows/infra.yml, infra/default.nix checks")},
+      ["plans", "a plan deleting a record nobody keeps", "a plan deleting cache's or directo's record"],
+      ["OpenTofu config", "tofu validate, xty", "(a schema error)"],
+      ["the stage", "its three VMs evaluate (nixos-eval); olimpo runs them", "rehearsal: a bad migration, which the gate must refuse"]],
+      ms(".github/workflows/infra.yml, infra/default.nix checks")},
     D.Claim{D.KClaimed{}, "Why: in oasis-infra, master failed to evaluate twice while CI stayed green, because CI built only one host; and a test suite did not compile for 111 commits.", oasis("incidents")}]}
 
 def s.person() -> D.Slide:
   D.Slide{"Who may act", "CI checks; only a person applies, installs or deploys", [
     D.Tbl{["command", "who", "guard"], [
       ["checks, `nix run .#spec`", "anyone, CI", "none needed"],
-      ["`tf <cfg> plan`", "a person", "credentials in mode-600 files on one machine"],
-      ["`tf <cfg> apply`", "a person at a terminal", "refused under CI; needs a checked, unchanged plan and a typed confirmation"],
-      ["`lab-install`", "a person", "typing \"install lab\": nixos-anywhere erases the disk"],
-      ["`lab-deploy`", "a person", "deploy-rs, no auto-rollback"],
-      ["`cache-push`", "a person", "signs with a key only agenix holds"]],
-      br("infra/README.md, \"Who runs what\"")},
-    D.Claim{D.KDone{}, "CI holds no provider token, no agenix identity and no ssh key; the scope rule proves no production host is a CI target.", br(".github/workflows/infra.yml")}]}
+      ["`tf xty plan`", "a person, on olimpo", "tokens in mode-600 files on one machine; Hetzner's is read only"],
+      ["`tf xty apply`", "a person at a terminal", "refused under CI; needs a checked, unchanged plan and a typed \"apply xty\""],
+      ["`tf xty destroy`", "nobody", "refused: xty is production and its records are kept"],
+      ["`nix run .#stage`", "a person, on olimpo", "the VMs want /dev/kvm; says which commit passed"],
+      ["enc's `deploy-xty`", "a person", "after pre-deploy-xty: backups fresh, both instances, the tables; no auto-rollback"],
+      ["`cache-push`", "a person, on olimpo", "signs with a key only agenix holds; xty may only receive files"]],
+      ms("infra/README.md, infra/default.nix")},
+    D.Claim{D.KDone{}, "CI holds no provider token, no agenix identity and no ssh key; the scope rule proves no production host is a CI target.", ms(".github/workflows/infra.yml")}]}
 
 def s.backups() -> D.Slide:
-  D.Slide{"Backups the box can't erase", "Object lock, a narrow key, and a restore drill", [
-    D.Ul{[
-      "A nightly `pg_dump`, then restic to an OVH bucket with versioning and object lock (governance mode).",
-      "The lab's S3 user may read, add and delete objects, but not erase a version or lift the lock: what the lab wrote stays for the lock's period, whatever happens to the lab.",
-      "The drill: a fresh dump and snapshot, a restore into a scratch database, and every table's row count compared with the live one."]},
-    D.Claim{D.KDone{}, "Written and built into the lab's system.", br("infra/tf/lab.nix, infra/hosts/lab.nix")},
-    D.Claim{D.KOpen{}, "The drill has not run: it needs the lab.", br("infra/README.md")}]}
+  D.Slide{"Three copies, three machines", "Declared in topology.nix, placed by a rule, kept by laws", [
+    D.Tbl{["copy", "where", "how fresh"], [
+      ["the live database", "xty (production)", "now"],
+      ["primary: restic", "olimpo, the house", "pulled from xty nightly at 02:15, then restored in a drill; alert past 26 h"],
+      ["mirror: restic copy", "delfos, the laptop that travels", "copied after each night, an hourly catch-up while it is awake; alert past 7 days"]],
+      ms("infra/topology.nix (backup), infra/README.md")},
+    D.Claim{D.KTested{}, "The Copies rule: no copy on production, no two on one host, a primary and a mirror. Fed bad facts, it names each one (slide 14).", ms("spec/Model.bend, checks.facts-must-fail")},
+    D.Claim{D.KProved{}, "Redundant means both copies fresh, each within its own bound; after a copy the mirror is fresh whenever the primary is (delfos asleep for days included); a copy never makes the mirror less fresh; pruning never forgets the last good snapshot: redundant_both, copy_catches_up, copy_keeps, prune_fresh.", ms("spec/LAWS.bend")},
+    D.Claim{D.KOpen{}, "No copy is append-only or object-locked: whoever holds olimpo could erase both repositories. That was the OVH bucket's object lock, never rented.", ms("infra/README.md")}]}
 
 def s.xty() -> D.Slide:
   D.Slide{"Backups that ran", "directo in production on xty: a nightly dump pulled out, and restored every time", [
@@ -382,7 +386,7 @@ def s.cache() -> D.Slide:
       D.Hop{6n, 5n, "bad signature", "`nix store verify` rejects any path not signed by directo-cache-1: even if xty's disk were tampered with, clients refuse it.", D.Refused{}}],
       ca("directo-cache.nix") ++ "; " ++ br("nix run .#cache-push -- xty")},
     D.Claim{D.KMeasured{}, "Pushed 2026-11-26: 204-path closure, 183 already on cache.nixos.org, 21 signed and uploaded (715 MB on xty). CI's first run with it finished in 74 s (Lean never built; all gates and must-fail tests executed).", "github.com/hhefesto/directo/actions/runs/45936280994"},
-    D.Claim{D.KOpen{}, "The lab's S3 cache, with a writer and a read-only user, comes with the lab.", br("infra/tf/lab.nix")}]}
+    D.Claim{D.KDecided{}, "One cache, on xty, beside production: no S3 bucket, nothing rented. The lab's S3 cache went with the lab on 2026-12-02.", "the owner, 2026-12-02: \"we currently don't have OVH servers\""}]}
 
 def s.observability() -> D.Slide:
   D.Slide{"Observability, SLOs and hardening", "Measuring reliability and containing blast radius on a shared production host", [
@@ -410,8 +414,8 @@ def s.lessons() -> D.Slide:
 def s.fit() -> D.Slide:
   D.Slide{"For Infrastructure & Operations at Flox", "What the role asks, and where this deck shows it", [
     D.Tbl{["the role asks", "shown here"], [
-      ["Terraform & AWS", "terranix + OpenTofu: state, locking, encryption, prevent_destroy, ignore_changes, import and drift caught on production (`tf xty drift`); S3 API + least-privilege policies"],
-      ["Nix builders & binary caches", "signed cache on xty (`cache.hhefesto.dev`), rrsync-restricted writer, signing key never on server, CI cut to 74 s; S3 cache for the lab"],
+      ["Terraform & AWS", "terranix + OpenTofu: encrypted committed state, prevent_destroy, import and drift caught on production (`tf xty drift`), the server read with a read-only token; one topology.nix every tool reads"],
+      ["Nix builders & binary caches", "signed cache on xty (`cache.hhefesto.dev`), rrsync-restricted writer, signing key never on server, CI cut to 74 s"],
       ["CI/CD & zero-downtime release", "two-instance rolling deploys (`directo-roll`), proven expand-and-contract SQL migration gate (15 laws, 11 mutants, VM rehearsals), no auto-rollback"],
       ["SLOs, monitoring & alerting", "docs/SLO.md (99.9% / 30 d), Prometheus + Grafana behind HTTPS + basic auth, node/systemd/blackbox exporters, Google SRE multi-window burn-rate alerts, backup-freshness alerts"],
       ["Backups, DR & runbooks", "automated nightly restic backups + live restore drill (5/5 nights passing, delfos copy every night + hourly catch-up), check-directo-backups pre-deploy gate, docs/RUNBOOK.md"],
@@ -420,10 +424,11 @@ def s.fit() -> D.Slide:
     D.Claim{D.KClaimed{}, "Flox builds an AI release-engineering agent; this work also puts limits on an AI agent in code (CI without keys, person-only applies), after an agent overstepped them in practice.", "flox.dev; the owner's notes, 2026-11"}]}
 
 def s.next() -> D.Slide:
-  D.Slide{"Next", "Next reliability fixes; then the lab and xpsoasis when resumed", [
+  D.Slide{"Next", "Next reliability fixes; then more machines, and xpsoasis when resumed", [
     D.Claim{D.KLead{}, "Next reliability fixes on directo: move OAuth CSRF state to Postgres (V008 expand migration), switch directo-backup SSH from root to a forced-command user, add SIGTERM draining in bend-wire, and turn on xty's Hetzner delete/rebuild protection.", "directo docs/SLO.md; infra/README.md (2026-12-02)"},
-    D.Claim{D.KLead{}, "When the owner resumes it, run the lab: bootstrap, apply, install, deploy, drill, drift, cache, destroy. A d2-4 in Beauharnois is about US$0.024 an hour; two days cost under US$3 with storage.", "OVHcloud price list (prices from 2026-10-01); sparecores.com, d2-4"},
-    D.Claim{D.KLead{}, "Bring it to xpsoasis's oasis-infra, with the owner's approval: CI evaluating every host, the spec in CI, a scope check, dev and builder under OpenTofu by import, a binary cache, staging on OVH. Production is never touched.", "the owner's rule of 2026-11-26"},
+    D.Claim{D.KLead{}, "An off-site, append-only copy for the backups (a third restic repository nobody can erase), so the house is not a single place to lose.", ms("infra/README.md")},
+    D.Claim{D.KLead{}, "With more servers (slide 6): each is one entry in topology.nix, and the scope, address, record and copy rules check it before any tool acts on it.", ms("infra/topology.nix, infra/PLAN.md")},
+    D.Claim{D.KLead{}, "Bring it to xpsoasis's oasis-infra, with the owner's approval: CI evaluating every host, the spec in CI, a scope check, dev and builder under OpenTofu by import, a binary cache, staging as NixOS VMs. Production is never touched.", "the owner's rule of 2026-11-26"},
     D.Claim{D.KDone{}, "Deployed on xty (2026-11-27..12-02): two Bend instances with directo-roll, V007, 5 automated backup+drill nights, Prometheus SLO and backup-freshness alerting across all xty projects with Grafana at prometheus.hhefesto.dev, cgroup + Postgres connection limits, and 14.5 GiB reclaimed via Nix GC + journald cap.", dp("directo 0947440; xty live 2026-12-02")}]}
 
 def s.limits() -> D.Slide:
@@ -431,7 +436,7 @@ def s.limits() -> D.Slide:
     D.Ul{[
       "The proofs cover the model and the facts handed to it. The Nix that extracts the facts (infra/facts.nix), OpenTofu, the providers and NixOS are trusted, not verified.",
       "Bend's parser and its translation into the kernel are not proven (the guide says so).",
-      "The lab has not run: every claim about it is done or open, none measured.",
+      "The stage is VMs on one machine: it rehearses production's software and its rolls, not xty's hardware, network or provider.",
       "The backup's laws cover its commands and its verdict; ssh, restic, PostgreSQL and the md5 are trusted.",
       "The cache's paths are trusted as built on olimpo; what a client checks is the signature.",
       "The deploy's laws cover the roll's model and the gate's reading of SQL; systemd, nginx and the health check are trusted."]},
