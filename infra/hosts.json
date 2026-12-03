@@ -23,6 +23,11 @@
     {
       "host": "xty",
       "ip": "62.238.6.4",
+      "name": "prometheus.hhefesto.dev"
+    },
+    {
+      "host": "xty",
+      "ip": "62.238.6.4",
       "name": "xpsoasis-devops.hhefesto.dev"
     }
   ]
