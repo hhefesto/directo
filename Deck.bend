@@ -323,14 +323,14 @@ def s.cache() -> D.Slide:
 
 def s.observability() -> D.Slide:
   D.Slide{"Observability, SLOs and hardening", "Measuring reliability and containing blast radius on a shared production host", [
-    D.Tbl{["area", "what is built"], [
+    D.Tbl{["area", "what runs on xty"], [
       ["SLOs & error budget", "99.9% availability (30 d, 43.2 m budget), p99 < 500 ms, RPO <= 24 h, RTO <= 10 m; multi-window burn-rate alerts (14.4x 5m/1h fast, 6x 30m/6h slow)"],
-      ["Prometheus (loopback)", "127.0.0.1:9090 (15 d / 512 MiB cap, MemoryMax=512M), node, systemd and blackbox exporters; zero firewall ports opened; zero sibling restarts"],
-      ["Blast-radius containment", "MemoryMax=256M, TasksMax=128, OOMScoreAdjust=200 per backend; nginx etag off, HSTS/nosniff/X-Frame-Options, /api/ and /api/admin/login rate limits"],
-      ["Host disk hygiene", "xty 75 GB disk (67% used, 3.5 GB journald, 39 GB /nix/store): weekly Nix GC (--delete-older-than 14d) + 500M journald cap"],
-      ["Runbooks & gates", "docs/SLO.md and docs/RUNBOOK.md (triage, rollback, DR restore, rotation); deploy-xty checks directo backups, both instances (:3002/:3012) and DB tables"]],
-      "directo docs/SLO.md, docs/RUNBOOK.md, nixosModules/default.nix; enc xty-observability.nix, xty.nix, flake.nix (2026-12-02)"},
-    D.Claim{D.KDone{}, "Built and verified locally (directo module check, enc pre-deploy-xty, check-directo-backups, pre-deploy-xty-live); waits for the owner's OK to deploy to xty.", "enc pre-deploy-xty; directo checks.module (2026-12-02)"},
+      ["Prometheus (loopback)", "127.0.0.1:9090 (15 d / 512 MiB cap, MemoryMax=512M), node, systemd and blackbox exporters probing every xty project; zero firewall ports opened"],
+      ["Blast-radius containment", "MemoryMax=256M, TasksMax=128, OOMScoreAdjust=200 per directo backend (1.7 MB RSS / 4 MB peak); Postgres CONNECTION LIMIT across all 6 roles (expedientes 30, directo 25, analyzer 25, wedding 15)"],
+      ["HTTP & disk hygiene", "directo nginx etag off, HSTS/nosniff/DENY/Referrer-Policy, /api/ and /api/admin/login rate limits; weekly Nix GC + 500M journald cap"],
+      ["Runbooks & gates", "docs/SLO.md and docs/RUNBOOK.md (triage, rollback, DR restore, rotation); deploy-xty checks docxty and directo backups, both instances (:3002/:3012) and DB tables"]],
+      "directo 0947440 (docs/SLO.md, docs/RUNBOOK.md, nixosModules/default.nix); enc xty-observability.nix, xty.nix, flake.nix (deployed 2026-12-02)"},
+    D.Claim{D.KMeasured{}, "Deployed to xty 2026-12-02 with zero downtime for docxty and sibling services: directo-roll swapped both instances in 1 s, all Prometheus targets up with 0 alerts, Postgres role limits set live, and Nix GC + journald cap reclaimed 14.5 GiB (root disk 67% -> 46%, journal 3.5 GB -> 140 MB).", "xty live deploy & Prometheus check (2026-12-02)"},
     D.Claim{D.KOpen{}, "Tracked architectural findings: (1) OAuth CSRF state lives in per-instance RAM (sv.own) and needs a Postgres table across 2 instances; (2) directo-backup SSH runs as root instead of a forced-command user; (3) no SIGTERM request draining for in-flight POSTs during rolls.", "directo docs/SLO.md (2026-12-02)"}]}
 
 def s.lessons() -> D.Slide:
@@ -356,12 +356,11 @@ def s.fit() -> D.Slide:
     D.Claim{D.KClaimed{}, "Flox builds an AI release-engineering agent; this work also puts limits on an AI agent in code (CI without keys, person-only applies), after an agent overstepped them in practice.", "flox.dev; the owner's notes, 2026-11"}]}
 
 def s.next() -> D.Slide:
-  D.Slide{"Next", "xty hardening deploy; then the lab and xpsoasis when resumed", [
-    D.Claim{D.KLead{}, "On xty (awaiting owner OK): deploy loopback Prometheus + SLO alerts, Nix GC + journald cap, and directo's security headers/resource limits; turn on Hetzner delete and rebuild protection.", "enc xty-observability.nix, xty.nix; directo nixosModules/default.nix (2026-12-02)"},
-    D.Claim{D.KLead{}, "Next reliability fixes on directo: move OAuth CSRF state to Postgres (V008 expand migration), switch directo-backup SSH from root to a forced-command user, and add SIGTERM draining in bend-wire.", "directo docs/SLO.md (2026-12-02)"},
+  D.Slide{"Next", "Next reliability fixes; then the lab and xpsoasis when resumed", [
+    D.Claim{D.KLead{}, "Next reliability fixes on directo: move OAuth CSRF state to Postgres (V008 expand migration), switch directo-backup SSH from root to a forced-command user, add SIGTERM draining in bend-wire, and turn on xty's Hetzner delete/rebuild protection.", "directo docs/SLO.md; infra/README.md (2026-12-02)"},
     D.Claim{D.KLead{}, "When the owner resumes it, run the lab: bootstrap, apply, install, deploy, drill, drift, cache, destroy. A d2-4 in Beauharnois is about US$0.024 an hour; two days cost under US$3 with storage.", "OVHcloud price list (prices from 2026-10-01); sparecores.com, d2-4"},
     D.Claim{D.KLead{}, "Bring it to xpsoasis's oasis-infra, with the owner's approval: CI evaluating every host, the spec in CI, a scope check, dev and builder under OpenTofu by import, a binary cache, staging on OVH. Production is never touched.", "the owner's rule of 2026-11-26"},
-    D.Claim{D.KDone{}, "The Bend backend on xty as two instances with directo-roll, V007 run after it (slides 4-5), and 4 consecutive automated backup+drill nights (slide 18).", dp("directo master c655eec; olimpo journalctl 2026-11-29..12-02")}]}
+    D.Claim{D.KDone{}, "Deployed on xty (2026-11-27..12-02): two Bend instances with directo-roll, V007, 4 automated backup+drill nights, loopback Prometheus SLO alerting across all xty projects, cgroup + Postgres connection limits, and 14.5 GiB reclaimed via Nix GC + journald cap.", dp("directo 0947440; xty live 2026-12-02")}]}
 
 def s.limits() -> D.Slide:
   D.Slide{"Limits", "What the proofs do not cover", [
