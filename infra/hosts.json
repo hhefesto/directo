@@ -1,0 +1,29 @@
+{
+  "hosts": {
+    "xty": {
+      "ipv4": "62.238.6.4"
+    }
+  },
+  "dns": [
+    {
+      "host": "xty",
+      "ip": "62.238.6.4",
+      "name": "cache.hhefesto.dev"
+    },
+    {
+      "host": "xty",
+      "ip": "62.238.6.4",
+      "name": "directo-devops.hhefesto.dev"
+    },
+    {
+      "host": "xty",
+      "ip": "62.238.6.4",
+      "name": "directo.hhefesto.dev"
+    },
+    {
+      "host": "xty",
+      "ip": "62.238.6.4",
+      "name": "xpsoasis-devops.hhefesto.dev"
+    }
+  ]
+}

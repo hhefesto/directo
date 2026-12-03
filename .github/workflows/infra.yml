@@ -1,0 +1,60 @@
+# directo's infrastructure gates (infra/README.md).  CI runs checks only: it
+# holds no provider token, no agenix identity and no ssh key, so it cannot
+# apply, deploy or read a secret.  `nix run .#tf -- xty apply` refuses to run
+# here (CI is set), and spec/Check.bend proves no production host is a CI
+# target.
+name: infra
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: infra-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: cachix/install-nix-action@v31
+        with:
+          # directo's own cache (cache.hhefesto.dev, served by xty; olimpo
+          # signs and uploads with `nix run .#cache-push -- xty`): Lean
+          # v4.34.0 for Bend's --verdict kernel, BendTT, bend and OpenTofu,
+          # which would otherwise build here (Lean alone about half an hour).
+          # Only tools: the gates themselves always run.
+          extra_nix_config: |
+            extra-substituters = https://nixcache.reflex-frp.org https://cache.hhefesto.dev
+            extra-trusted-public-keys = ryantrinkle.com-1:JJiAKaRv9mwhkerZRpQmMkMsk+p2JXCetKFVJFgZB6Y= directo-cache-1:iE/HQg1DI09LQsWn0Wqwo3szLl6HpJ8MpmLAc9N0bOY=
+
+      # Each gate, and the test that proves it can fail.
+      - name: the laws hold, and a false one is refused
+        run: nix build -L .#checks.x86_64-linux.spec .#checks.x86_64-linux.spec-must-fail
+
+      - name: the flake's facts pass the scope and topology rules, and bad facts fail them
+        run: >-
+          nix build -L
+          .#checks.x86_64-linux.facts
+          .#checks.x86_64-linux.facts-must-fail
+          .#checks.x86_64-linux.facts-bad-named
+
+      - name: plans that delete a kept record are refused
+        run: >-
+          nix build -L
+          .#checks.x86_64-linux.plan-check
+          .#checks.x86_64-linux.plan-check-must-fail
+          .#checks.x86_64-linux.plan-check-xty-must-fail
+
+      - name: the OpenTofu config validates against the providers' schemas
+        run: nix build -L .#checks.x86_64-linux.tf-validate
+
+      - name: the stage's VMs (rehearsal, rehearsal-first, rehearsal-prod) evaluate
+        run: nix build -L .#checks.x86_64-linux.nixos-eval
