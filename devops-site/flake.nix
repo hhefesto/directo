@@ -18,6 +18,7 @@
           ./Nav.bend
           ./Doc.bend
           ./Deck.bend
+          ./LawCode.bend
           ./Render.bend
           ./Claims.bend
           ./LAWS.bend
@@ -75,12 +76,28 @@
           '';
           # every module checks
           modules = inSource pkgs "modules" ''
-            for f in Nav.bend Doc.bend Deck.bend web/App.bend Render.bend Claims.bend; do
+            for f in Nav.bend Doc.bend LawCode.bend Deck.bend web/App.bend Render.bend Claims.bend; do
               echo "== $f"
               bend $f --check-only 2>&1 | tee log
               grep -q 'ALL PROOFS CHECK' log
               cat log >> $out
             done
+          '';
+          # LawCode.bend (each law's code, slides 11-13) is what lawcode.sh
+          # makes from directo's sources now: else rerun it and commit
+          lawcode = pkgs.runCommand "directo-devops-site-lawcode" { } ''
+            mkdir -p r/spec r/server r/ops/backup
+            cp ${../spec/LAWS.bend} r/spec/LAWS.bend
+            cp ${../spec/Model.bend} r/spec/Model.bend
+            cp ${../server/DEPLOY.bend} r/server/DEPLOY.bend
+            cp ${../server/Deploy.bend} r/server/Deploy.bend
+            cp ${../ops/backup/directo-backup.bend} r/ops/backup/directo-backup.bend
+            cp ${./lawcode.sh} lawcode.sh
+            cp ${./lawcode.awk} lawcode.awk
+            bash lawcode.sh r > LawCode.bend
+            diff -u ${./LawCode.bend} LawCode.bend \
+              || { echo "LawCode.bend is out of date: run ./lawcode.sh > LawCode.bend"; exit 1; }
+            touch $out
           '';
           inherit (self.packages.${system}) www;
         }

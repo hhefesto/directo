@@ -44,6 +44,10 @@ def block.line(+k: Nat, b: D.Block) -> String:
       vrows.lines(k, rs)
     case D.Anim{i, c, r, bs, ss, hs, s}:
       Nat.show(k) ++ "\tanimation\t" ++ i ++ ": " ++ Nat.show(List.length(&2, D.Hop, hs)) ++ " steps\t" ++ s ++ "\n"
+    case D.Projs{ps, r}:
+      Nat.show(k) ++ "\tprojects\t" ++ Nat.show(List.length(&2, D.Proj, ps)) ++ " projects, each a link\t" ++ r ++ "\n"
+    case D.Laws{h, ls, r}:
+      Nat.show(k) ++ "\tlaws\t" ++ Nat.show(List.length(&2, D.Law, ls)) ++ " laws, each with its code\t" ++ r ++ "\n"
 
 def blocks.lines(+k: Nat, bs: List<&2, D.Block>) -> String:
   match bs:

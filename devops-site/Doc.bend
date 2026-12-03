@@ -82,6 +82,16 @@ type Hop is Data:
 type Band is Data:
   Band{+col: Nat, +width: Nat, +name: String, +zone: Zone}
 
+# A law in a table of laws: its name, what it says, how it protects the
+# site, and its code: the law word for word from directo's source, then
+# every definition and type it uses (LawCode.bend, made by lawcode.sh).
+type Law is Data:
+  Law{+name: String, +says: String, +keeps: String, +code: String}
+
+# A project: its name, the address shown, the link, and what it is.
+type Proj is Data:
+  Proj{+name: String, +at: String, +href: String, +what: String}
+
 type Block is Data:
   # A paragraph; `backticks` mark code.
   P{+s: String}
@@ -101,6 +111,11 @@ type Block is Data:
   # clock), a grid of cols × rows, bands behind it, its stops, the hops it
   # plays in turn, and where it comes from.
   Anim{+id: String, +cols: Nat, +rows: Nat, +bands: List<&2, Band>, +stops: List<&2, Stop>, +hops: List<&2, Hop>, +src: String}
+  # Laws as a table whose rows open to show each law's code, and where the
+  # laws come from.
+  Laws{+head: List<&2, String>, +rows: List<&2, Law>, +src: String}
+  # Projects, each a link, and where the list comes from.
+  Projs{+ps: List<&2, Proj>, +src: String}
 
 type Slide is Data:
   Slide{+kicker: String, +title: String, +body: List<&2, Block>}
@@ -132,6 +147,14 @@ def vrows.from(rs: List<&2, VRow>, +seen: Bool) -> Bool:
 def vrows.sourced(rs: List<&2, VRow>) -> Bool:
   vrows.from(rs, False{})
 
+# Every law shown has its code to show.
+def laws.coded(ls: List<&2, Law>) -> Bool:
+  match ls:
+    case Nil{}:
+      True{}
+    case Con{Law{n, s, k, +c}, rest}:
+      Bool.not(String.is_empty(c)) && laws.coded(rest)
+
 def block.sourced(b: Block) -> Bool:
   match b:
     case P{s}:
@@ -153,6 +176,10 @@ def block.sourced(b: Block) -> Bool:
     case Versus{rs, n}:
       vrows.sourced(rs)
     case Anim{i, c, r, bs, ss, hs, +src}:
+      filled(src)
+    case Laws{h, ls, +src}:
+      filled(src) && laws.coded(ls)
+    case Projs{ps, +src}:
       filled(src)
 
 def blocks.sourced(bs: List<&2, Block>) -> Bool:
@@ -725,6 +752,38 @@ def anim(+id: String, +cols: Nat, +rows: Nat, bs: List<&2, Band>, +ss: List<&2, 
         W.el("ol", [], an.items(hs))]),
      W.el("figcaption", [], [src(s)])])
 
+# Each law a row that opens (a click, or Enter) to show its code.
+def laws(ls: List<&2, Law>) -> List<&2, W.Html>:
+  match ls:
+    case Nil{}:
+      Nil{}
+    case Con{Law{n, s, k, c}, rest}:
+      W.el("details", [W.cls("law")],
+        [W.el("summary", [],
+           [W.el("span", [W.cls("ln")], [W.el("code", [], [W.text(n)])]),
+            W.el("span", [], spans(s)),
+            W.el("span", [], spans(k))]),
+         W.el("pre", [], [W.el("code", [], [W.text(c)])])])
+        <> laws(rest)
+
+def projs(ps: List<&2, Proj>) -> List<&2, W.Html>:
+  match ps:
+    case Nil{}:
+      Nil{}
+    case Con{Proj{n, a, h, w}, rest}:
+      W.el("li", [],
+        [W.el("a", [W.Prop{"href", h}, W.Prop{"rel", "noopener"}, W.Prop{"target", "_blank"}], [W.text(n)]),
+         W.el("span", [W.cls("at")], [W.text(a)]),
+         W.el("span", [W.cls("what")], spans(w))])
+        <> projs(rest)
+
+def laws.head(xs: List<&2, String>) -> List<&2, W.Html>:
+  match xs:
+    case Nil{}:
+      Nil{}
+    case Con{x, rest}:
+      W.el("span", [], [W.text(x)]) <> laws.head(rest)
+
 def block(b: Block) -> W.Html:
   match b:
     case P{s}:
@@ -750,6 +809,12 @@ def block(b: Block) -> W.Html:
       W.el("figure", [W.cls("versus")], List.append(&2, W.Html, vrows(rs), [W.el("figcaption", [], spans(n))]))
     case Anim{+i, +c, +r, bs, +ss, +hs, +s}:
       anim(i, c, r, bs, ss, hs, s)
+    case Laws{h, ls, s}:
+      W.el("figure", [W.cls("laws")],
+        W.el("div", [W.cls("lhead")], laws.head(h))
+        <> List.append(&2, W.Html, laws(ls), [W.el("figcaption", [], [src(s)])]))
+    case Projs{ps, s}:
+      W.el("figure", [W.cls("projs")], [W.el("ul", [], projs(ps)), W.el("figcaption", [], [src(s)])])
 
 def blocks(bs: List<&2, Block>) -> List<&2, W.Html>:
   match bs:

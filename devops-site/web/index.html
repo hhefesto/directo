@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>directo · devops</title>
-<meta name="description" content="directo in production on NixOS: zero-downtime rolling deploys, verified nightly backups, a self-hosted signed Nix binary cache, terranix/OpenTofu, Prometheus SLOs, and 41 Bend laws rechecked by a Lean-verified kernel.">
+<meta name="description" content="directo in production on NixOS: zero-downtime rolling deploys, verified nightly backups, a self-hosted signed Nix binary cache, terranix/OpenTofu, Prometheus SLOs, and 45 Bend laws rechecked by a Lean-verified kernel.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2320281F'/%3E%3Cpath d='M7 22 L16 9 L25 22' stroke='%234BAE8F' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='16' cy='9' r='3' fill='%23E07A47'/%3E%3C/svg%3E">
 <style>
 :root {
@@ -189,6 +189,26 @@ svg.flow .cap-prog.no { fill: var(--hot); }
 svg.flow .step-pill { font-family: var(--mono); font-size: 11.5px; font-weight: 700; letter-spacing: .1em; fill: var(--wire); }
 svg.flow .step-pill.no { fill: var(--hot); }
 svg.flow .say { font-family: var(--body); font-size: 16.5px; fill: var(--ink); }
+figure.laws { margin: .8rem 0 1.1rem; font-size: clamp(.82rem, 1.02vw, .98rem); }
+figure.laws .lhead, details.law > summary { display: grid; grid-template-columns: minmax(9rem, 1.1fr) 2fr 2.4fr; gap: 0 .9rem; }
+figure.laws .lhead {
+  font-family: var(--mono); font-size: .68rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted);
+  font-weight: 600; padding: .3rem 0; border-bottom: 1px solid var(--ink);
+}
+details.law { border-bottom: 1px solid var(--rule); }
+details.law > summary { list-style: none; cursor: pointer; padding: .42rem 0; }
+details.law > summary::-webkit-details-marker { display: none; }
+details.law > summary:hover { background: color-mix(in srgb, var(--panel) 65%, transparent); }
+details.law > summary .ln code { color: var(--wire); }
+details.law > summary .ln::before { content: "▸ "; color: var(--muted); font-family: var(--mono); }
+details.law[open] > summary .ln::before { content: "▾ "; }
+details.law > pre { max-height: 32rem; overflow: auto; margin: .2rem 0 .8rem; }
+figure.projs ul { list-style: none; padding: 0; margin: .4rem 0 .2rem; display: grid; grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr)); gap: .55rem .9rem; }
+figure.projs li { background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: .55rem .75rem; }
+figure.projs a { font-weight: 600; color: var(--wire); }
+figure.projs .at { display: block; font-family: var(--mono); font-size: .7rem; color: var(--muted); }
+figure.projs .what { display: block; font-size: .88rem; margin-top: .2rem; }
+@media (max-width: 40rem) { figure.laws .lhead, details.law > summary { grid-template-columns: 1fr; } figure.laws .lhead span + span { display: none; } }
 details.words { margin: .45rem 0 .1rem; }
 details.words summary { font-family: var(--mono); font-size: .76rem; color: var(--muted); cursor: pointer; }
 details.words summary:hover { color: var(--wire); }

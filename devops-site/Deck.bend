@@ -1,6 +1,7 @@
 import Base
 import ./Doc.bend as D
 import ./Nav.bend as N
+import ./LawCode.bend as LC
 
 # The deck: directo's infrastructure, for Flox's Infrastructure & Operations
 # team.  Every claim says what kind it is (done, proved, tested, measured,
@@ -10,6 +11,9 @@ import ./Nav.bend as N
 # Where things are quoted from.
 def br(+s: String) -> String:
   "directo (github.com/hhefesto/directo), branch plan-terranix at e08826b, " ++ s
+
+def ms(+s: String) -> String:
+  "directo (github.com/hhefesto/directo), master at 4f4238f, " ++ s
 
 def bk(+s: String) -> String:
   "enc (hhefesto's NixOS machines), commit cfd6ef1, " ++ s
@@ -31,26 +35,35 @@ def job() -> String:
 
 def s.title() -> D.Slide:
   D.Slide{"directo · devops · 2026-12-03", "A real store's infrastructure, declared in Nix and proven in Bend", [
-    D.P{"directo is a parts store (two Bend backend instances, bend-frp static pages, PostgreSQL 16; ported from Servant and Reflex-DOM) that runs in production on NixOS. This deck is its infrastructure work: zero-downtime rolling deploys, verified nightly backups, a self-hosted signed Nix binary cache, an OVH lab declared with terranix and OpenTofu, secrets in agenix, Prometheus SLO alerting, and 41 Bend laws rechecked by a Lean-verified kernel."},
+    D.P{"directo is a parts store (two Bend backend instances, bend-frp static pages, PostgreSQL 16; ported from Servant and Reflex-DOM) that runs in production on NixOS. This deck is its infrastructure work: zero-downtime rolling deploys, verified nightly backups, a self-hosted signed Nix binary cache, every machine declared once in `infra/topology.nix` and checked by a Bend spec (terranix and OpenTofu for its records), secrets in agenix, Prometheus SLO alerting, and 45 Bend laws rechecked by a Lean-verified kernel (click any law on slides 11-13 for its code)."},
     D.Cards{[
       D.Card{"2574 / 2574", "live requests answered during the Bend rolling deploy on xty (1.2 s roll, 0 errors)", D.KMeasured{}, dp("probe logs, 2026-11-27")},
       D.Card{"74 s", "full CI run with self-hosted signed Nix binary cache (down from ~30 min building Lean)", D.KMeasured{}, "github.com/hhefesto/directo/actions/runs/45936280994"},
-      D.Card{"41", "formal laws proven in Bend and rechecked by BendTT's Lean-verified kernel (--verdict)", D.KProved{}, "spec/PROOF.bend, directo-backup.bend, server/DEPLOY_PROOF.bend"},
+      D.Card{"45", "formal laws proven in Bend and rechecked by BendTT's Lean-verified kernel (--verdict)", D.KProved{}, "spec/PROOF.bend, directo-backup.bend, server/DEPLOY_PROOF.bend"},
       D.Card{"5 / 5", "consecutive automated nightly backups + live restore drills passing 9/9 tables, each copied to delfos", D.KMeasured{}, bk("olimpo journalctl 2026-11-29..12-03")}]},
     D.Claim{D.KDone{}, "Declared, built and checked: the OpenTofu configs, the lab's NixOS system, the spec and its proofs, every gate and its must-fail test.", br("infra/ and spec/")},
-    D.Claim{D.KOpen{}, "Not run yet: the OVH lab itself, paused by the owner on 2026-11-26 (it needs renting). Nothing is rented.", br("infra/README.md, \"The lab, in order\"")},
+    D.Claim{D.KOpen{}, "Never run: the OVH lab of the first design, paused by the owner on 2026-11-26 and dropped on 2026-12-02 for the three machines there are (xty, olimpo, delfos: slide 2). Nothing is rented.", br("infra/README.md, \"The lab, in order\"")},
     D.Claim{D.KMeasured{}, "Run instead on the machines already there, xty (production) and olimpo: zero-downtime Bend deploys (slides 4-5); automated nightly backups with live restore drills (slide 19); OpenTofu on production with import and drift caught (slide 20); a signed binary cache that CI reads (slide 21); SLOs, runbooks and Prometheus observability (slide 22). With more servers, the topology it would grow into: slide 6.", br("infra/PLAN.md, 2026-11-26..12-02")},
     D.Note{"Each claim is marked: done (built, in a branch), proved (Bend's checker and the BendTT kernel accept it), tested (a check that runs), measured, claimed (a document says so), open, lead (proposed), decided. Animated diagrams: slides 3, 4, 5, 6 and 21. Keys: → or space for next, ← back, a for all slides."}]}
 
 def s.shape() -> D.Slide:
-  D.Slide{"The shape", "One source of truth, four tools that read it", [
-    D.Pre{"infra/topology.nix ──┬── terranix ──► OpenTofu JSON ──► OVH instance, DNS, buckets, S3 users\n                     │                                   │ tofu output\n                     │                                   ▼\n                     │                            infra/hosts.json (reviewed, committed)\n                     ├── nixosConfigurations.lab ◄────────┘ (the address)\n                     ├── deploy.nodes.lab (deploy-rs)\n                     └── infra/facts.nix ──► Facts.bend ──► spec/Check.bend (the rules, by the kernel)"},
-    D.Tbl{["host", "environment", "production", "OpenTofu", "deploy-rs", "CI"], [
-      ["xty", "prod", "yes", "reads it; keeps its 2 records", "no", "no"],
-      ["olimpo", "dev", "no", "no", "no", "no"],
-      ["lab (OVH BHS5, d2-4)", "lab", "no", "yes", "yes", "yes"]],
-      br("infra/topology.nix")},
-    D.Claim{D.KDone{}, "No address is typed by hand: the provider assigns it, `nix run .#tf-hosts` writes it to hosts.json from `tofu output`, and the flake reads it. Production is declared so a check can prove nothing here makes, builds or deploys it.", br("infra/topology.nix, infra/default.nix")}]}
+  D.Slide{"The shape", "One source of truth: `infra/topology.nix`, point by point", [
+    D.P{"Every machine directo has, and what each tool may do to it, is written once, in `infra/topology.nix`. Nothing else names a host: the OpenTofu config, the stage gate and the facts the Bend spec checks are all computed from this file, so they cannot disagree with it or with each other."},
+    D.Pre{"{ zone = \"hhefesto.dev\";                                    (1)\n  hosts = {\n    xty = { env = \"prod\"; production = true;                  (2)\n            tofu = false; deploy = false; ci = false;           (3)\n            hcloud.server = \"xty\";                              (4)\n            dns = [ \"directo.hhefesto.dev\" \"directo-devops.hhefesto.dev\"\n                    \"cache.hhefesto.dev\" \"xpsoasis-devops.hhefesto.dev\"\n                    \"prometheus.hhefesto.dev\" ];                 (5)\n            cache = { url = \"https://cache.hhefesto.dev\"; user = \"directo-cache\"; ... }; };  (6)\n    olimpo = { env = \"dev\"; ...; backup = { role = \"primary\"; maxAgeHours = 26; };  lanCache = true; };  (7)\n    delfos = { env = \"dev\"; ...; backup = { role = \"mirror\";  maxAgeHours = 168; }; lanCache = true; };\n    stage  = { env = \"stage\"; ci = true; runsOn = \"olimpo\";                          (8)\n               checks = [ \"rehearsal\" \"rehearsal-first\" \"rehearsal-prod\" ]; };\n  };\n}"},
+    D.Tbl{["", "the point", "what it says", "who reads it", "what checks it"], [
+      ["(1)", "`zone`", "The Cloudflare zone directo's names live in.", "`infra/tf/xty.nix` (OpenTofu, through terranix) looks the zone up by this name.", "OpenTofu: a wrong name finds no zone and the plan fails."],
+      ["(2)", "`env`, `production`", "Which environment each host is in; xty, and only xty, is production.", "`infra/facts.nix`, into `Facts.bend`.", "Scope: nothing OpenTofu declares, deploy-rs deploys or CI builds may be a production host (laws `scope_meaning`, `scope_split`)."],
+      ["(3)", "`tofu`, `deploy`, `ci`", "What each tool may touch. All false for xty: it is deployed by a person, through enc's gated `deploy-xty`.", "`infra/default.nix`: CI's stage gate takes the hosts with `ci`.", "TofuIsNix: OpenTofu declares exactly the hosts marked `tofu` (none). Known: deploy-rs and CI name only hosts of this file. Both read what the tools would really act on, not these flags."],
+      ["(4)", "`hcloud.server`", "xty is a Hetzner Cloud server OpenTofu only reads (a data source), never makes or destroys.", "`infra/tf/xty.nix`.", "TofuIsNix (no server resource); the `tf` app refuses `destroy` and warns while xty's delete/rebuild protection is off."],
+      ["(5)", "`dns`", "The five names that point at xty.", "`infra/tf/xty.nix` keeps one record each, `prevent_destroy`, and asserts its records are exactly this list; `nix run .#tf-hosts` writes the addresses to `hosts.json`.", "DnsMatch: every record points at its host's address. Distinct: no two hosts share one. `plan_safe`: no plan deletes a kept record."],
+      ["(6)", "`cache`", "Where the signed binary cache lives: a directory on xty that one user may only rsync into.", "`nix run .#cache-push` (signs on olimpo; the key never reaches xty).", "enc's `directo-cache.nix` (rrsync) on xty."],
+      ["(7)", "`backup`, `lanCache`", "The two backup copies: olimpo the primary (pulls xty at 02:15, at most 26 h old), delfos the mirror (a laptop: at most 168 h old). Both share a LAN Nix cache.", "`infra/facts.nix` (the copies); enc's `directo-backup` and `directo-backup-mirror` timers.", "Copies: none on production, no two on one host, a primary and a mirror. Laws `redundant_both`, `copy_catches_up`, `copy_keeps`, `prune_fresh`."],
+      ["(8)", "`stage`", "Production's profile (PostgreSQL, two instances behind nginx, directo-roll) in NixOS VMs olimpo runs: not a machine, no address, nothing rented.", "`infra/default.nix`: `nix run .#stage` and CI build these three VM checks.", "Known; `promote_iff`: a commit reaches the stage only from dev, and only one that ran there; `never_prod`: nothing promotes to production."]],
+      ms("infra/topology.nix, infra/default.nix, infra/facts.nix, infra/tf/xty.nix, spec/Model.bend (Rule)")},
+    D.Pre{"infra/topology.nix ──┬── infra/tf/xty.nix (terranix) ──► OpenTofu: reads server xty, keeps its 5 records\n                     │                                        │ nix run .#tf-hosts (tofu output)\n                     │                                        ▼\n                     │                                infra/hosts.json (addresses; reviewed, committed)\n                     │                                        │\n                     ├── infra/default.nix ──► stage gate: the VM checks of hosts with ci\n                     └── infra/facts.nix ◄────────────────────┘\n                              └──► Facts.bend ──► spec/Check.bend: Scope, Distinct, DnsMatch, TofuIsNix, Known, Copies"},
+    D.Claim{D.KTested{}, "The six rules run in `nix flake check` on these facts, and on deliberately bad ones (production in OpenTofu and deploy-rs, two hosts on one address, a record off its host's address, backups on production, no mirror), which they must refuse, or the build fails.", ms("infra/default.nix, checks.facts and checks.facts-must-fail")},
+    D.Claim{D.KDone{}, "No address is typed by hand: Hetzner assigns it, `nix run .#tf-hosts` writes it to `hosts.json` from `tofu output`, and a person reviews and commits it.", ms("infra/topology.nix, infra/default.nix")},
+    D.Claim{D.KDecided{}, "Three machines and no cloud lab: \"we currently don't have OVH servers. Redesign for just xty, olimpo and delfos\". The OVH lab that slides 4, 7, 8, 15-18, 21 and 25 still describe was the earlier design (branch plan-terranix at e08826b); it was never rented.", "the owner, 2026-12-02"}]}
 
 def s.flow() -> D.Slide:
   D.Slide{"Data flow", "Where a customer's order goes, and how it is kept", [
@@ -192,7 +205,7 @@ def s.meaning() -> D.Slide:
     D.Tbl{["thing", "meaning", "law"], [
       ["pre-deploy checks", "config → list of failures", "building checks is a monoid homomorphism: Both ↦ ++, Pass ↦ []; passing both ⇔ passing each"],
       ["scope", "what the tools act on", "the scope rule is silent ⇔ (tofu ++ deploy ++ ci) ∩ production = ∅, and that splits per tool"],
-      ["promotion", "environment → commits it ran", "nothing reaches production; a move happens ⇔ it is dev → lab and the commit ran on dev"],
+      ["promotion", "environment → commits it ran", "nothing reaches production; a move happens ⇔ it is dev → stage and the commit ran on dev"],
       ["OpenTofu plans", "resource → attributes", "applying plan(desired, state) gives the desired state, except a kept resource is never deleted"],
       ["ssh access", "a set of keys", "the guard is silent ⇔ every live key survives"],
       ["backups", "snapshots (age, paths)", "freshness distributes over more snapshots (or) and more paths (and)"]],
@@ -200,15 +213,15 @@ def s.meaning() -> D.Slide:
     D.Claim{D.KClaimed{}, "The method is Conal Elliott's: a type's meaning is a mathematical object, and each instance must agree with its meaning's (\"type class morphisms\").", "Conal Elliott, \"Denotational design with type class morphisms\" (2009)"}]}
 
 def s.proved() -> D.Slide:
-  D.Slide{"Proved", "Fourteen laws, by Bend's checker and again by the BendTT kernel", [
+  D.Slide{"Proved", "Eighteen laws, by Bend's checker and again by the BendTT kernel", [
     D.Cards{[
-      D.Card{"14", "laws in spec/LAWS.bend, each with its proof (and 16 lemmas)", D.KProved{}, br("spec/PROOF.bend")},
+      D.Card{"18", "laws in spec/LAWS.bend, each with its proof (and 20 lemmas)", D.KProved{}, ms("spec/PROOF.bend")},
       D.Card{"0", "tactics: a proof is a Bend def; induction is recursion, rewriting is %e", D.KDone{}, br("spec/PROOF.bend")},
       D.Card{"--verdict", "rechecks every proof with a kernel that has a proof in Lean", D.KClaimed{}, "Bend 2.0.39 guide, \"Laws and Proofs\""}]},
     D.Pre{"$ nix build .#checks.x86_64-linux.spec\ndirecto-spec> ALL PROOFS CHECK"},
     D.Claim{D.KProved{}, "Among them: check_assoc, passes_both, scope_meaning, scope_split, never_prod, promote_iff, plan_converges, plan_safe, access_silent, fresh_app, covers_app.", br("spec/LAWS.bend")},
     D.Claim{D.KTested{}, "`--check-only` alone is not validity: the gate runs `--verdict`, and a law false on purpose (FALSE.bend) must be refused, or CI fails.", br("checks.spec, checks.spec-must-fail")},
-    D.Note{"Each law, what it says and how it protects the store: the next three slides (these fourteen, then the backup's twelve and the deploy's fifteen)."}]}
+    D.Note{"Each law, what it says and how it protects the store: the next three slides (these eighteen, then the backup's twelve and the deploy's fifteen). Click a law there to see its code, with everything it uses."}]}
 
 # What each law protects, as a table: the law, what it says, what it keeps
 # from happening to the site.
@@ -216,63 +229,67 @@ def laws.head() -> List<&2, String>:
   ["law", "it says", "how it protects the site"]
 
 def s.laws.spec() -> D.Slide:
-  D.Slide{"Laws · 1 of 3 · the infrastructure", "Fourteen laws: what each says, and what it keeps from happening", [
-    D.Tbl{laws.head(), [
-      ["`check_pass`", "The empty check reports no failure, on any facts.", "The pre-deploy check is built from parts; a part that checks nothing can neither invent a failure nor hide one."],
-      ["`check_both`", "Two checks run together report the first one's failures, then the second's.", "Combining gates never drops a failure: whatever one gate refuses, the combined check refuses too."],
-      ["`check_assoc`", "How checks are grouped does not change what they report.", "Regrouping the gates in the flake, a refactor, cannot change a verdict."],
-      ["`check_unit`", "Adding the empty check to a check changes nothing.", "A placeholder gate is harmless: it blocks nothing and lets nothing through by itself."],
-      ["`passes_both`", "A deploy passes two checks together exactly when it passes each one.", "No gate is skipped by being combined: one failing gate stops the whole deploy."],
-      ["`scope_meaning`", "The scope rule is silent exactly when nothing OpenTofu declares, deploy-rs deploys or CI builds is a production host.", "xty cannot be rebuilt by OpenTofu or deployed by automation by mistake: the rule fires whenever a tool's targets reach production, and only then, so it has no false alarms to learn to ignore."],
-      ["`scope_split`", "Being off production for the three tools at once is being off it for each.", "One tool on production is enough to fail; a tool checked alone is checked as strictly as all three."],
-      ["`never_prod`", "Promoting to production gives nothing, for every history, source and commit.", "No pipeline can move a commit onto xty: production changes only when a person deploys it."],
-      ["`promote_iff`", "A promotion happens exactly when it goes dev → lab and the commit ran on dev.", "The lab only receives commits that already ran on dev, by the one route; a commit nobody ran cannot move on."],
-      ["`plan_converges`", "Applying a plan to the state gives the desired state, but for kept resources.", "After an apply the machines and records are the declared ones: nothing half applied, no drift left behind."],
-      ["`plan_safe`", "No plan deletes a resource marked kept (`prevent_destroy`).", "The state bucket and the store's DNS records (directo.hhefesto.dev) cannot be deleted by any plan, even one computed from a wrong config; the Bend plan check refuses such a saved plan before `apply`."],
-      ["`access_silent`", "The ssh access guard reports nothing exactly when every live key is still in the new configuration.", "A deploy that would lock a person out, as one did on xpsoasis's machines, is always reported; silence means no live key is lost."],
-      ["`fresh_app`", "Two sets of snapshots together are fresh exactly when one of them is.", "More snapshots (another night, another copy) never make a good backup look stale, and a pile of stale ones never adds up to a fresh one."],
-      ["`covers_app`", "A snapshot covers two lists of paths exactly when it covers each.", "Declaring one more path to back up only makes the bar higher: a snapshot missing any declared path does not count."]],
-      br("spec/LAWS.bend, spec/Model.bend")},
-    D.Claim{D.KProved{}, "All fourteen, for every input: ALL PROOFS CHECK with `--verdict` (rerun 2026-11-27).", br("spec/PROOF.bend")}]}
+  D.Slide{"Laws · 1 of 3 · the infrastructure", "Eighteen laws: what each says, and what it keeps from happening (click one for its code)", [
+    D.Laws{laws.head(), [
+      D.Law{"check_pass", "The empty check reports no failure, on any facts.", "The pre-deploy check is built from parts; a part that checks nothing can neither invent a failure nor hide one.", LC.check_pass()},
+      D.Law{"check_both", "Two checks run together report the first one's failures, then the second's.", "Combining gates never drops a failure: whatever one gate refuses, the combined check refuses too.", LC.check_both()},
+      D.Law{"check_assoc", "How checks are grouped does not change what they report.", "Regrouping the gates in the flake, a refactor, cannot change a verdict.", LC.check_assoc()},
+      D.Law{"check_unit", "Adding the empty check to a check changes nothing.", "A placeholder gate is harmless: it blocks nothing and lets nothing through by itself.", LC.check_unit()},
+      D.Law{"passes_both", "A deploy passes two checks together exactly when it passes each one.", "No gate is skipped by being combined: one failing gate stops the whole deploy.", LC.passes_both()},
+      D.Law{"scope_meaning", "The scope rule is silent exactly when nothing OpenTofu declares, deploy-rs deploys or CI builds is a production host.", "xty cannot be rebuilt by OpenTofu or deployed by automation by mistake: the rule fires whenever a tool's targets reach production, and only then, so it has no false alarms to learn to ignore.", LC.scope_meaning()},
+      D.Law{"scope_split", "Being off production for the three tools at once is being off it for each.", "One tool on production is enough to fail; a tool checked alone is checked as strictly as all three.", LC.scope_split()},
+      D.Law{"never_prod", "Promoting to production gives nothing, for every history, source and commit.", "No pipeline can move a commit onto xty: production changes only when a person deploys it.", LC.never_prod()},
+      D.Law{"promote_iff", "A promotion happens exactly when it goes dev → stage and the commit ran on dev.", "The stage (production's profile in VMs on olimpo) only receives commits that already ran on dev, by the one route; a commit nobody ran cannot move on.", LC.promote_iff()},
+      D.Law{"plan_converges", "Applying a plan to the state gives the desired state, but for kept resources.", "After an apply the machines and records are the declared ones: nothing half applied, no drift left behind.", LC.plan_converges()},
+      D.Law{"plan_safe", "No plan deletes a resource marked kept (`prevent_destroy`).", "The state bucket and the store's DNS records (directo.hhefesto.dev) cannot be deleted by any plan, even one computed from a wrong config; the Bend plan check refuses such a saved plan before `apply`.", LC.plan_safe()},
+      D.Law{"access_silent", "The ssh access guard reports nothing exactly when every live key is still in the new configuration.", "A deploy that would lock a person out, as one did on xpsoasis's machines, is always reported; silence means no live key is lost.", LC.access_silent()},
+      D.Law{"fresh_app", "Two sets of snapshots together are fresh exactly when one of them is.", "More snapshots (another night, another copy) never make a good backup look stale, and a pile of stale ones never adds up to a fresh one.", LC.fresh_app()},
+      D.Law{"covers_app", "A snapshot covers two lists of paths exactly when it covers each.", "Declaring one more path to back up only makes the bar higher: a snapshot missing any declared path does not count.", LC.covers_app()},
+      D.Law{"redundant_both", "Two copies are redundant exactly when each is fresh within its own bound (olimpo 26 h, delfos 168 h).", "A fresh copy cannot hide a stale one: the backup counts as safe only while both the primary and the mirror are recent.", LC.redundant_both()},
+      D.Law{"copy_catches_up", "After a copy, if the primary is fresh, so is the mirror, whatever the mirror held before.", "delfos, a laptop often asleep at 02:15, catches up in one copy, however many nights it missed.", LC.copy_catches_up()},
+      D.Law{"copy_keeps", "A copy never makes the mirror less fresh.", "Mirroring cannot replace a good copy with a worse one.", LC.copy_keeps()},
+      D.Law{"prune_fresh", "Pruning never changes whether the repository is fresh, whatever it keeps (none included).", "Retention cannot forget the last good snapshot: deleting old nights never leaves the store without a fresh backup.", LC.prune_fresh()}],
+      ms("spec/LAWS.bend, spec/Model.bend")},
+    D.Claim{D.KProved{}, "All eighteen, for every input: ALL PROOFS CHECK with `--verdict` (rerun 2026-12-03).", ms("spec/PROOF.bend")}]}
 
 def s.laws.backup() -> D.Slide:
   D.Slide{"Laws · 2 of 3 · the backup", "Twelve laws that keep the drill off the live database", [
-    D.Tbl{laws.head(), [
-      ["`drill_not_live`", "The drill's database is not the live one.", "A restore cannot land on directo: restoring over it would erase the orders written since the dump."],
-      ["`drop_names_the_drill`", "The one drop sent to xty is `dropdb --if-exists directo_drill`, word for word.", "The only destructive command the drill runs on the server names its scratch database."],
-      ["`create_names_the_drill`", "The create is `createdb directo_drill`.", "The drill works in a database of its own, made fresh each time."],
-      ["`load_into_the_drill`", "The restore is `psql` into directo_drill with ON_ERROR_STOP.", "The snapshot is written only into the drill, and a broken restore stops instead of half loading."],
-      ["`dump_reads_live`", "The command on the live database is `pg_dump directo`.", "Backing up only reads production; it never writes it."],
-      ["`same_rows_pass`", "The same tables with the same rows: pass.", "A good backup is recognised as one."],
-      ["`written_since_differs`", "The same tables, some rows changed: differ.", "Orders written after the dump are reported as such, neither mistaken for a broken backup nor hidden in a pass."],
-      ["`lost_table_fails`", "A table missing from the restore: fail.", "A backup that lost a table cannot pass."],
-      ["`extra_table_fails`", "A table only the restore has: fail.", "A snapshot of some other database cannot pass for this one."],
-      ["`renamed_table_fails`", "A table under another name: fail.", "Tables are compared by name, not only counted."],
-      ["`nothing_fails`", "Nothing restored, even against nothing: fail.", "A load that failed quietly, leaving an empty database, is never a pass."],
-      ["`changed_names_tables`", "differ names the tables whose rows changed.", "Whoever reads the verdict sees which tables were written since the dump."]],
+    D.Laws{laws.head(), [
+      D.Law{"drill_not_live", "The drill's database is not the live one.", "A restore cannot land on directo: restoring over it would erase the orders written since the dump.", LC.drill_not_live()},
+      D.Law{"drop_names_the_drill", "The one drop sent to xty is `dropdb --if-exists directo_drill`, word for word.", "The only destructive command the drill runs on the server names its scratch database.", LC.drop_names_the_drill()},
+      D.Law{"create_names_the_drill", "The create is `createdb directo_drill`.", "The drill works in a database of its own, made fresh each time.", LC.create_names_the_drill()},
+      D.Law{"load_into_the_drill", "The restore is `psql` into directo_drill with ON_ERROR_STOP.", "The snapshot is written only into the drill, and a broken restore stops instead of half loading.", LC.load_into_the_drill()},
+      D.Law{"dump_reads_live", "The command on the live database is `pg_dump directo`.", "Backing up only reads production; it never writes it.", LC.dump_reads_live()},
+      D.Law{"same_rows_pass", "The same tables with the same rows: pass.", "A good backup is recognised as one.", LC.same_rows_pass()},
+      D.Law{"written_since_differs", "The same tables, some rows changed: differ.", "Orders written after the dump are reported as such, neither mistaken for a broken backup nor hidden in a pass.", LC.written_since_differs()},
+      D.Law{"lost_table_fails", "A table missing from the restore: fail.", "A backup that lost a table cannot pass.", LC.lost_table_fails()},
+      D.Law{"extra_table_fails", "A table only the restore has: fail.", "A snapshot of some other database cannot pass for this one.", LC.extra_table_fails()},
+      D.Law{"renamed_table_fails", "A table under another name: fail.", "Tables are compared by name, not only counted.", LC.renamed_table_fails()},
+      D.Law{"nothing_fails", "Nothing restored, even against nothing: fail.", "A load that failed quietly, leaving an empty database, is never a pass.", LC.nothing_fails()},
+      D.Law{"changed_names_tables", "differ names the tables whose rows changed.", "Whoever reads the verdict sees which tables were written since the dump.", LC.changed_names_tables()}],
       bk("directo-backup.bend, its laws")},
-    D.Claim{D.KProved{}, "Each is a computed equality: the commands word for word, and the verdict on the cases shown. ALL PROOFS CHECK with `--verdict` (rerun 2026-11-27).", bk("directo-backup.bend")}]}
+    D.Claim{D.KProved{}, "Each is a computed equality: the commands word for word, and the verdict on the cases shown. ALL PROOFS CHECK with `--verdict` (rerun 2026-12-03).", bk("directo-backup.bend")}]}
 
 def s.laws.deploy() -> D.Slide:
   D.Slide{"Laws · 3 of 3 · the deploy", "Fifteen laws for changing the store while it stays up", [
-    D.Tbl{laws.head(), [
-      ["`roll_keeps_serving`", "For any state of the two instances: while the one being restarted is down, the site is up exactly when it was before.", "A restart never takes the store down: the other instance answers."],
-      ["`roll_one_at_a_time`", "Nothing is restarted while a restarted instance is not up yet.", "The deploy never has both instances down at once."],
-      ["`roll_no_restart_again`", "An instance already on the release is not restarted.", "No needless restart, so no needless dropped request, and no loop."],
-      ["`roll_done_iff`", "The roll is done exactly when both instances run the release and answer.", "A deploy never reports success with an instance down or on the old code."],
-      ["`roll_moves`", "While both instances answer, the roll restarts one or is done; it never waits.", "A deploy cannot stall half way, with the store on two versions."],
-      ["`roll_converges`", "From any state where the site is up, on a machine where every restart works, the roll is done within 8 looks, and the site is up at each.", "The bound on downtime: no look at which the store is down, and an end to the deploy."],
-      ["`gate_app`", "The contracts found in two lists of statements are those found in each, in order.", "A drop cannot hide by being split over statements or files."],
-      ["`gate_v007`", "V007__prune.sql as written: both of its DROP COLUMN statements are refused.", "While the old instance runs it still reads products.description and users.picture; dropping them mid-roll would break its requests."],
-      ["`gate_add_column`", "A nullable column added (V003's) is an expansion.", "What the old release can ignore passes, so the gate does not block ordinary work."],
-      ["`gate_set_not_null`", "Making a column NOT NULL is a contract.", "The old instance may still write NULL there; tightening first would fail its writes."],
-      ["`gate_not_null_default`", "A NOT NULL column added with a default is not a contract.", "The old instance's inserts still succeed: the default fills the column."],
-      ["`gate_comment`", "Words after `--` are not read.", "The gate judges what PostgreSQL runs: a comment neither refuses a migration nor hides anything from it."],
-      ["`gate_new`", "The migrations a release brings are those the old release lacked.", "Only new migrations are judged; those already applied are not judged again."],
-      ["`gate_v007_announced`", "A contract the old release announced (held back, the same text) ships.", "Dropping a column stays possible, in two deploys: one that stops using it and announces the drop, then one that drops it."],
-      ["`gate_v007_unannounced`", "The same contract, not announced, is refused.", "A column cannot be dropped by the very deploy that stops reading it, while the old instance still runs."]],
+    D.Laws{laws.head(), [
+      D.Law{"roll_keeps_serving", "For any state of the two instances: while the one being restarted is down, the site is up exactly when it was before.", "A restart never takes the store down: the other instance answers.", LC.roll_keeps_serving()},
+      D.Law{"roll_one_at_a_time", "Nothing is restarted while a restarted instance is not up yet.", "The deploy never has both instances down at once.", LC.roll_one_at_a_time()},
+      D.Law{"roll_no_restart_again", "An instance already on the release is not restarted.", "No needless restart, so no needless dropped request, and no loop.", LC.roll_no_restart_again()},
+      D.Law{"roll_done_iff", "The roll is done exactly when both instances run the release and answer.", "A deploy never reports success with an instance down or on the old code.", LC.roll_done_iff()},
+      D.Law{"roll_moves", "While both instances answer, the roll restarts one or is done; it never waits.", "A deploy cannot stall half way, with the store on two versions.", LC.roll_moves()},
+      D.Law{"roll_converges", "From any state where the site is up, on a machine where every restart works, the roll is done within 8 looks, and the site is up at each.", "The bound on downtime: no look at which the store is down, and an end to the deploy.", LC.roll_converges()},
+      D.Law{"gate_app", "The contracts found in two lists of statements are those found in each, in order.", "A drop cannot hide by being split over statements or files.", LC.gate_app()},
+      D.Law{"gate_v007", "V007__prune.sql as written: both of its DROP COLUMN statements are refused.", "While the old instance runs it still reads products.description and users.picture; dropping them mid-roll would break its requests.", LC.gate_v007()},
+      D.Law{"gate_add_column", "A nullable column added (V003's) is an expansion.", "What the old release can ignore passes, so the gate does not block ordinary work.", LC.gate_add_column()},
+      D.Law{"gate_set_not_null", "Making a column NOT NULL is a contract.", "The old instance may still write NULL there; tightening first would fail its writes.", LC.gate_set_not_null()},
+      D.Law{"gate_not_null_default", "A NOT NULL column added with a default is not a contract.", "The old instance's inserts still succeed: the default fills the column.", LC.gate_not_null_default()},
+      D.Law{"gate_comment", "Words after `--` are not read.", "The gate judges what PostgreSQL runs: a comment neither refuses a migration nor hides anything from it.", LC.gate_comment()},
+      D.Law{"gate_new", "The migrations a release brings are those the old release lacked.", "Only new migrations are judged; those already applied are not judged again.", LC.gate_new()},
+      D.Law{"gate_v007_announced", "A contract the old release announced (held back, the same text) ships.", "Dropping a column stays possible, in two deploys: one that stops using it and announces the drop, then one that drops it.", LC.gate_v007_announced()},
+      D.Law{"gate_v007_unannounced", "The same contract, not announced, is refused.", "A column cannot be dropped by the very deploy that stops reading it, while the old instance still runs.", LC.gate_v007_unannounced()}],
       rl("server/DEPLOY.bend, server/Deploy.bend")},
-    D.Claim{D.KProved{}, "All fifteen: ALL PROOFS CHECK with `--verdict` (rerun 2026-11-27).", rl("server/DEPLOY_PROOF.bend")},
+    D.Claim{D.KProved{}, "All fifteen: ALL PROOFS CHECK with `--verdict` (rerun 2026-12-03).", rl("server/DEPLOY_PROOF.bend")},
     D.Claim{D.KTested{}, "Eleven deliberate bugs in the roll and the gate (mutants), each refused by the laws; and the VM rehearsal of slides 4-5.", rl("commit b0bcd33, server/test/deploy-mutants.sh")},
     D.Claim{D.KOpen{}, "These laws are about the roll's model of two instances and the gate's reading of SQL; systemd, nginx's reload and the health check are trusted. On xty since 2026-11-27.", rl("server/Roll.bend")}]}
 
@@ -425,10 +442,76 @@ def s.colophon() -> D.Slide:
     D.P{"The slides are data in Bend (`Deck.bend`); bend-frp runs the page, and the navigation is a small pure machine (`Nav.bend`), the same as telomare.hhefesto.dev's."},
     D.Claim{D.KProved{}, "Its laws: moving never changes the number of slides, next then back returns where you were, going to slide k lands on k, the keys and addresses mean what this page says, every claim, table, card and animation names a source, and every animation can be drawn (each hop joins two stops that exist, nothing off its grid, one clock per animation). `bend PROOF.bend --verdict` prints ALL PROOFS CHECK.", "directo-devops-site's LAWS.bend and PROOF.bend"}]}
 
+# A project with an address of its own, and one known by its GitHub repo.
+def site(+n: String, +host: String, +w: String) -> D.Proj:
+  D.Proj{n, host, "https://" ++ host ++ "/", w}
+
+def gh(+repo: String, +w: String) -> D.Proj:
+  D.Proj{repo, "github.com/hhefesto/" ++ repo, "https://github.com/hhefesto/" ++ repo, w}
+
+def seen() -> String:
+  "each address opened 2026-12-03 (HTTP 200; prometheus asks for its login); repos from gh repo list hhefesto, public and not forks"
+
+def s.projects() -> D.Slide:
+  D.Slide{"Projects", "Everything else I build, from El cubo de Edgar to ana", [
+    D.P{"Live, on hhefesto.dev and on xty:"},
+    D.Projs{[
+      site("El cubo de Edgar", "elcubodeedgar.hhefesto.dev", "An optimal Rubik's cube solver in Bend (Korf's IDA*) and its group theory; also at edgarsrubicscube.hhefesto.dev."),
+      site("hhefesto.dev", "hhefesto.dev", "Home: Daniel Herrera, Nix and functional programming engineer (Haskell, Bend, verified software)."),
+      site("directo", "directo.hhefesto.dev", "The parts store this deck is about: a Bend backend in two instances, bend-frp pages, PostgreSQL 16 (github.com/hhefesto/directo)."),
+      site("directo · devops", "directo-devops.hhefesto.dev", "This deck."),
+      site("Telomare", "telomare.hhefesto.dev", "The Telomare language: its low-level runtime, its results and leads."),
+      site("bendbis", "bendbis.hhefesto.dev", "Bend, written in Bend (github.com/hhefesto/bendbis)."),
+      site("cata", "cata.hhefesto.dev", "Checked Bend 2 from Haskell, Agda and specs, by fixed rules, no model (github.com/hhefesto/cata)."),
+      site("agda2bend", "agda2bend.hhefesto.dev", "Agda in, checked Bend 2 out: Agda modules and their imports, translated (github.com/hhefesto/agda2bend)."),
+      site("The Refl Game", "refl.hhefesto.dev", "A proof game in the style of the Natural Number Game, for Agda, Lean 4 and Bend 2 (github.com/hhefesto/refl)."),
+      site("mugen (無限)", "mugen.hhefesto.dev", "One chat with an AI that never ends, its memory a binary tree of summaries (github.com/hhefesto/mugen)."),
+      site("XPS Oasis", "xpsoasis.hhefesto.dev", "XPS Oasis; aaspectra.xpsoasis.hhefesto.dev opens its spectra manual."),
+      site("xpsoasis · devops", "xpsoasis-devops.hhefesto.dev", "xpsoasis's infrastructure, as a deck like this one."),
+      site("Prometheus and Grafana", "prometheus.hhefesto.dev", "xty's monitoring, behind a login; Grafana at /grafana/ (slide 22)."),
+      D.Proj{"Nix binary cache", "cache.hhefesto.dev", "https://cache.hhefesto.dev/nix-cache-info", "directo's signed Nix cache: a substituter, not a page (slide 21)."},
+      site("docxty", "docxty.net", "Medical records (expedientes), in production on xty."),
+      site("xty-y-dan.net", "xty-y-dan.net", "Our wedding page, on xty (github.com/hhefesto/wedding-website)."),
+      site("ana", "ana.hhefesto.dev", "A language model with a proven meaning, written in Bend (github.com/hhefesto/ana).")],
+      seen()},
+    D.P{"On GitHub:"},
+    D.Projs{[
+      gh("bend-frp", "Functional reactive programming in Bend, after Conal Elliott: this deck runs on it."),
+      gh("bend-libs", "A web backend's libraries in Bend 2, each its own repo: `bend-wire` (wai/warp), `bend-route` (servant), `bend-json` (aeson), `bend-text`, `bend-time`, `bend-files`, `bend-md` (cmark-gfm), `bend-radix`, `bend-sha2`, `bend-bcrypt`, `bend-entropy`, `bend-bucket`."),
+      gh("bend2", "A Bend 2 fork: dense Array bulk operations (cuBLAS gemm, generated einsum kernels)."),
+      gh("hvm5bis", "A port of HVM4 (HigherOrderCO) to Bend 2."),
+      gh("bxmonad", "xmonad 0.18.1 hand-ported to Bend, checked against xmonad itself."),
+      gh("bxmobar", "xmobar 0.50 hand-ported to Bend, checked against xmobar itself."),
+      gh("horas", "A distributed calendar in Bend, synced across machines and with Google Calendar."),
+      gh("enc", "My machines' NixOS configuration: olimpo, delfos and xty, with `deploy-xty`."),
+      gh("cv", "My CV in Markdown, with a Nix app for the PDF and the HTML."),
+      gh("hhefesto.com", "A landing page."),
+      gh("modArTransformer", "Modular arithmetic (mod 53) sums, grokked by a transformer."),
+      gh("syntaxSemanticsAdjoint", "Exploring the adjunction between syntax and semantics."),
+      gh("yoneda-tattoo", "LaTeX that will become a tattoo (Yoneda)."),
+      gh("copy-video-to-share", "Copy a video from recent downloads or a URL, to share anywhere."),
+      gh("respirare", "A timer for Wim Hof breathing."),
+      gh("rrummmikub", "A multiplayer Rummikub arena."),
+      gh("nuptialem", "An earlier wedding page."),
+      gh("servant-backend-playNFT", "A Servant backend for playNFT."),
+      gh("nix-demo", "A full demo of a Nix web server."),
+      gh("hello-world-reflex", "reflex-platform with a Nix flake."),
+      gh("intellegere", "Haskell and TensorFlow for time-series prediction."),
+      gh("snap-rules", "A Haskell implementation of the Snap! (Scratch) interface."),
+      gh("communis-api", "A database of angle-resolved XPS fitting parameters (Rdataa); with `communis-front`."),
+      gh("laplace-transform", "A numerical Laplace transform."),
+      gh("gradient_descent", "Gradient descent for one function."),
+      gh("potius", "The AHP decision process."),
+      gh("haskell-programming", "Haskell exercises."),
+      gh("latex-templates", "LaTeX templates for reports and beamer slides."),
+      gh("dotfiles", "My configuration files.")],
+      seen()},
+    D.Note{"Older and smaller ones (2015-2019 coursework, bug reproductions) are on github.com/hhefesto too; private repositories are left out."}]}
+
 def deck() -> List<&2, D.Slide>:
   [s.title(), s.shape(), s.flow(), s.envs(), s.roll(), s.topology(), s.where(), s.state(), s.meaning(), s.proved(),
    s.laws.spec(), s.laws.backup(), s.laws.deploy(), s.facts(), s.plans(), s.gates(),
-   s.person(), s.backups(), s.xty(), s.tofu(), s.cache(), s.observability(), s.lessons(), s.fit(), s.next(), s.limits(), s.colophon()]
+   s.person(), s.backups(), s.xty(), s.tofu(), s.cache(), s.observability(), s.lessons(), s.fit(), s.next(), s.limits(), s.colophon(), s.projects()]
 
 # How many slides, less one: the position a deck starts at is N.start of it.
 def last() -> Nat:

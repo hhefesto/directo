@@ -17,9 +17,12 @@ eased packet along each animated wire with step progress and source/target
 highlights; the page's script does nothing for it. Each is checked by the
 law `drawn` (every hop joins two stops that exist, nothing off its grid,
 one clock per animation), and its steps are also written out under it.
-Slides 11 to 13 go through the laws one by one (the spec's fourteen, the
+Slides 11 to 13 go through the laws one by one (the spec's eighteen, the
 backup's twelve, the deploy's fifteen): what each says, and how it
-protects the store.
+protects the store. Each row opens to show the law's code, word for word,
+with every definition and type it uses: `LawCode.bend`, generated from
+directo's sources by `./lawcode.sh > LawCode.bend` (the flake's
+`checks.lawcode` fails while it is out of date).
 
 Keys: → or space for the next slide, ← back, Home and End, `a` (or Escape)
 for every slide on one page; `#N` in the address is slide N, `#all` the
