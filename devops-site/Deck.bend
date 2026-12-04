@@ -458,10 +458,10 @@ def seen() -> String:
   "each address opened 2026-12-03 (HTTP 200; prometheus asks for its login); repos from gh repo list hhefesto, public and not forks"
 
 def s.projects() -> D.Slide:
-  D.Slide{"Projects", "Everything else I build, from El cubo de Edgar to ana", [
+  D.Slide{"Projects", "Everything else I build, from El cubo de Leo to ana", [
     D.P{"Live, on hhefesto.dev and on xty:"},
     D.Projs{[
-      site("El cubo de Edgar", "elcubodeedgar.hhefesto.dev", "An optimal Rubik's cube solver in Bend (Korf's IDA*) and its group theory; also at edgarsrubicscube.hhefesto.dev."),
+      site("El cubo de Leo", "elcubodeleo.hhefesto.dev", "An optimal Rubik's cube solver in Bend (Korf's IDA*) and its group theory."),
       site("hhefesto.dev", "hhefesto.dev", "Home: Daniel Herrera, Nix and functional programming engineer (Haskell, Bend, verified software); a bend-frp page (github.com/hhefesto/hhefesto.com)."),
       site("directo", "directo.hhefesto.dev", "The parts store this deck is about: a Bend backend in two instances, bend-frp pages, PostgreSQL 16 (github.com/hhefesto/directo)."),
       site("directo · devops", "directo-devops.hhefesto.dev", "This deck."),
